@@ -85,7 +85,7 @@ The novel editor (ruby and emphasis dots) and the F2 conversion menu.
 
 For the Pomera DM250 (Japanese model) there is a Debian 13 SD image with its own kernel (pomera-kernel) that comes with FDTP and the recommended settings already applied: https://github.com/yasoteien/pomera-dm250-image. Its users do not need to run `./configure`. The internal memory and the stock dictionaries are set up on the first boot; when that cannot be done, the login message points to `sudo fdtp-pomera-setup`.
 
-FDTP looks after only this image (pomera-kernel). The workarounds for the kernel of ichinomoto's Debian 13 image for the D250 (https://www.ekesete.net/log/?p=9565) — Wi-Fi PIO and automatic restart, PD hub charging, the CVE-2026-98432 mitigation — and their questions were frozen in 1.18, which is kept as the tag `v1.18` and the branch `ichinomoto-kernel`.
+FDTP looks after only this image (pomera-kernel). The workarounds for the kernel of ichinomoto's Debian 13 image for the D250 — Wi-Fi PIO and automatic restart, PD hub charging, the CVE-2026-98432 mitigation — and their questions were frozen in 1.18, which is kept as the tag `v1.18` and the branch `ichinomoto-kernel`.
 
 - On that kernel, from 1.19 on, `./configure`, `fdtp-pomera-setup` and the .deb's install ask nothing about the Pomera, change nothing, and say so.
 - Workarounds installed with 1.18 or earlier keep working. Any that are left are listed with how to remove them with the 1.18 scripts.

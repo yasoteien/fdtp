@@ -85,7 +85,7 @@ fdtp -v      # 版を出す
 
 ポメラ DM250（日本語版）には、FDTP とおすすめの設定が最初から入った Debian 13 の SD イメージ（自前のカーネル pomera-kernel）を用意しています: https://github.com/yasoteien/pomera-dm250-image 。イメージの利用者は `./configure` を流す必要はありません。内蔵メモリと純正の電子辞書は最初の起動で自動で設定し、できなかった時はログインの時に `sudo fdtp-pomera-setup` を案内します。
 
-FDTP が面倒を見るのは、このイメージ（pomera-kernel）だけです。ichinomoto 氏の Debian 13 イメージ（D250 用、https://www.ekesete.net/log/?p=9565）のカーネル向けの対策（Wi-Fi の PIO・停止時の自動再起動、PD ハブ経由の充電、CVE-2026-98432 の対策）とその設問は、1.18 で凍結しました。1.18 はタグ `v1.18` と branch `ichinomoto-kernel` に残してあります。
+FDTP が面倒を見るのは、このイメージ（pomera-kernel）だけです。ichinomoto 氏の Debian 13 イメージ（D250 用）のカーネル向けの対策（Wi-Fi の PIO・停止時の自動再起動、PD ハブ経由の充電、CVE-2026-98432 の対策）とその設問は、1.18 で凍結しました。1.18 はタグ `v1.18` と branch `ichinomoto-kernel` に残してあります。
 
 - そのカーネルで 1.19 以降を入れると、`./configure`・`fdtp-pomera-setup`・.deb の導入は、ポメラの設定を何も聞かず何も変えず、その旨を出します。
 - 1.18 までに入れた対策は、そのまま動きます。残っている物があれば、その一覧と、1.18 の台本での外し方を出します。
