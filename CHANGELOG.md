@@ -4,7 +4,7 @@ All notable changes to FDTP are recorded in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions have two decimal places (0.01, 0.02, ... 1.00); they do not follow Semantic Versioning.
 
-## [1.19] - unreleased
+## [1.19] - 2026-12-16
 
 ### Changed
 
