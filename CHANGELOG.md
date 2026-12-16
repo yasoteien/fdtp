@@ -4,6 +4,27 @@ All notable changes to FDTP are recorded in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions have two decimal places (0.01, 0.02, ... 1.00); they do not follow Semantic Versioning.
 
+## [1.19] - unreleased
+
+### Changed
+
+- Pomera DM250: FDTP now looks after only the own SD image for the DM250 (with pomera-kernel, https://github.com/yasoteien/pomera-dm250-image), which comes with FDTP and the recommended settings already applied. `./configure` and `fdtp-pomera-setup` ask only about Wi-Fi power saving, the internal memory, the stock dictionaries and the hardware clock, and only with pomera-kernel.
+- Wi-Fi power saving is set by `scripts/pomera/pomera_wifi_ps.sh` (the same NetworkManager file as before, so an earlier setting is kept).
+- The user manual (2.1 to 2.4 and 10) follows these changes.
+
+### Fixed
+
+- `fdtp-pomera-setup --undo` removed the pomera-kernel signing key even when another apt source uses it (the own SD image's FDTP source is signed with the same key). It now removes the pomera-kernel source and keeps the key while another source names it.
+
+- With X11, screen updates were paced at 60 Hz while the Pomera's display runs at 59.993 Hz, so one frame was shown twice or dropped about every 2.4 minutes. They are now paced at the display's own refresh rate, read from DRM. The console (KMS) was already paced this way.
+- Each redraw of the file list made the C library check `/etc/localtime` once per entry. FDTP now sets `TZ` to the system's time zone file when `TZ` is unset, so the file is read once.
+
+### Removed
+
+- The workarounds for the kernel of ichinomoto's Debian 13 image and their questions: the Wi-Fi PIO change of the SD (`pomera_dma_pio.sh`, `make_pio.py`, `rescue_rsce.sh`), the udev and watchdog settings (`pomera_stability.sh`), PD hub charging (`pomera_pdcharge.sh`, `pdcharge.py`, `pdcharge.service`) and the CVE-2026-98432 nftables rules (`pomera_cve_2026_98432.sh`). They stay frozen in 1.18: the tag `v1.18` and the branch `ichinomoto-kernel`. On that kernel, `./configure`, `fdtp-pomera-setup` and the .deb's install say so and change nothing; settings made with 1.18 keep working, and the files they left are listed with how to remove them with the 1.18 scripts.
+- Installing pomera-kernel on another image (`pomera_kernel_apt.sh install`, and a `POMERA_KERNEL_APT = yes` left in an old `config.mk`): it now only points to the SD image.
+- Suggests: `python3-libgpiod` and `nftables`.
+
 ## [1.18] - 2026-11-14
 
 ### Added

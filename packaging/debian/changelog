@@ -1,3 +1,31 @@
+fdtp (1.19-1) trixie; urgency=medium
+
+  * Pomera DM250: only pomera-kernel (the kernel of the own SD image) is
+    looked after. The workarounds for the kernel of ichinomoto's image
+    (Wi-Fi PIO, udev/watchdog, PD hub charging, the CVE-2026-98432
+    nftables rules) and their questions are removed; they stay frozen in
+    1.18 (the ichinomoto-kernel branch of the public repository). On that
+    kernel ./configure and fdtp-pomera-setup ask nothing and say so;
+    postinst tells it on install and upgrade, and lists files the 1.18
+    workarounds left, with how to remove them.
+  * Wi-Fi power saving is set by the new pomera_wifi_ps.sh (the same
+    NetworkManager file as before).
+  * Suggests: python3-libgpiod and nftables dropped.
+  * Installing pomera-kernel on another image is dropped (pomera_kernel_apt.sh
+    install and an old config.mk's POMERA_KERNEL_APT = yes only point to the
+    SD image).
+  * fdtp-pomera-setup --undo no longer removes the signing key that
+    another apt source (the SD image's fdtp.sources) uses.
+  * The user manual follows these changes.
+  * X11: screen updates are paced at the display's own refresh rate (read
+    from DRM, 59.993 Hz on the Pomera) instead of 60 Hz, which showed one
+    frame twice or dropped one about every 2.4 minutes.
+  * TZ is set to the system's time zone file when unset, so the C library
+    no longer checks /etc/localtime for every entry on each redraw of the
+    file list.
+
+ -- yasoteien <263659156+yasoteien@users.noreply.github.com>  Tue, 24 Nov 2026 12:00:00 +0900
+
 fdtp (1.18-1) trixie; urgency=medium
 
   * Pomera DM250: the stock electronic dictionaries (Kadokawa thesaurus,

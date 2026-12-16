@@ -1,12 +1,21 @@
 #!/bin/sh
-# Install the signed Pomera kernel apt source, optionally install the kernel,
-# or inspect/remove only the source and public key (never remove the kernel).
+# The signed apt source of pomera-kernel (the kernel of the own SD image):
+# add it, or inspect/remove it (never the kernel itself).
+#   sh pomera_kernel_apt.sh source    add the source and its public key (root)
+#   sh pomera_kernel_apt.sh remove    remove the source; the key only when no
+#                                     other apt source uses it (the own SD
+#                                     image's fdtp.sources is signed with it)
+#   sh pomera_kernel_apt.sh status    exit 0 when remove would remove something
+# Installing pomera-kernel on another image (ichinomoto's) was dropped in
+# FDTP 1.19 ("install" says so and does nothing): use the own SD image.
 # This file is part of FDTP (File & Directory Tool for Pomera).
 # SPDX-FileCopyrightText: 2026 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # FDTP_KERNEL_APT_ROOT prefixes system paths for tests; POMERA_KERNEL_APT_URL
-# replaces the repository URL and FDTP_CONFIGURE_APT replaces apt-get.
-# FDTP_KERNEL_APT_NEW_FILE: install writes "new" there instead of asking for a reboot.
+# replaces the repository URL.
+# This file is part of FDTP (File & Directory Tool for Pomera).
+# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-License-Identifier: AGPL-3.0-or-later
 set -eu
 DIR=$(cd "$(dirname "$0")" && pwd)
 . "$DIR/pomera_questions.sh"
@@ -15,18 +24,38 @@ ROOT=${FDTP_KERNEL_APT_ROOT:-}
 KEY=$ROOT/usr/share/keyrings/pomera-kernel.asc
 SOURCE=$ROOT/etc/apt/sources.list.d/pomera-kernel.sources
 URL=${POMERA_KERNEL_APT_URL:-https://yasoteien.github.io/pomera-kernel-apt/}
-apt=${FDTP_CONFIGURE_APT:-apt-get}
-mode=${1:-install}
+# Another apt source signed with the same key (other than ours).
+key_used_elsewhere() {
+	for f in "$ROOT"/etc/apt/sources.list "$ROOT"/etc/apt/sources.list.d/*; do
+		[ -f "$f" ] && [ "$f" != "$SOURCE" ] || continue
+		grep -q '/usr/share/keyrings/pomera-kernel\.asc' "$f" && return 0
+	done
+	return 1
+}
+mode=${1:-}
 case $mode in
-status) [ -e "$KEY" ] || [ -e "$SOURCE" ]; exit $? ;;
-install|source|remove) ;;
-*) echo "usage: sh $0 install|source|remove|status" >&2; exit 2 ;;
+status)
+	[ -e "$SOURCE" ] && exit 0
+	[ -e "$KEY" ] && ! key_used_elsewhere && exit 0
+	exit 1 ;;
+install)
+	say "ichinomoto 氏のイメージへ pomera-kernel（試験版）を入れる道は、FDTP 1.19 で外しました。何もしません。pomera-kernel とおすすめの設定が最初から入った SD イメージを勧めます: $FDTP_IMAGE_URL" \
+		"Installing pomera-kernel (test release) on ichinomoto's image was dropped in FDTP 1.19: nothing is done. We recommend the SD image that comes with pomera-kernel and the recommended settings: $FDTP_IMAGE_URL" >&2
+	exit 2 ;;
+source|remove) ;;
+*) echo "usage: sh $0 source|remove|status" >&2; exit 2 ;;
 esac
 [ "${FDTP_CONFIGURE_UID:-$(id -u)}" = 0 ] || {
 	say "カーネルの apt の設定には root が要ります。" "The kernel apt settings need root." >&2; exit 1;
 }
 if [ "$mode" = remove ]; then
-	rm -f "$KEY" "$SOURCE"
+	rm -f "$SOURCE"
+	if key_used_elsewhere; then
+		say "公開鍵 /usr/share/keyrings/pomera-kernel.asc は、ほかの apt の配布元（FDTP など）が使っているので残します。" \
+			"The public key /usr/share/keyrings/pomera-kernel.asc is kept: another apt source (such as FDTP's) uses it."
+	else
+		rm -f "$KEY"
+	fi
 	exit 0
 fi
 command -v gpg >/dev/null 2>&1 || {
@@ -53,36 +82,3 @@ Architectures: armhf
 Signed-By: /usr/share/keyrings/pomera-kernel.asc
 EOF
 chmod 644 "$SOURCE"
-if [ "$mode" = install ]; then
-	before=$(dpkg-query -W -f='${Version}' pomera-kernel 2>/dev/null || true)
-	$apt update
-	$apt install -y pomera-kernel
-	after=$(dpkg-query -W -f='${Version}' pomera-kernel 2>/dev/null || true)
-	# Nothing new was installed (the newest is already there): no trial waits.
-	if [ -n "$before" ] && [ "$before" = "$after" ]; then
-		say "pomera-kernel（試験版）はすでに最新（$after）です。新しく試すカーネルはありません。" \
-			"pomera-kernel (test release) is already the newest ($after): there is no new kernel to try."
-		exit 0
-	fi
-	say "次回起動で pomera-kernel（試験版）を試し、正常と判定されたら以後も使います。試し起動に失敗した場合は自動で元に戻ります。使い始めた後に手動で戻すには sudo pomera-kernel rollback" \
-		"On reboot, pomera-kernel (test release) is tried and kept for later boots if judged successful. A failed trial boot rolls back automatically. To roll back manually after starting to use it: sudo pomera-kernel rollback"
-	say "新しいカーネルで起動した後、ソース版では ./configure で旧対策を解除すると答え、sudo make install を実行してください。.deb 版では sudo fdtp-pomera-setup を実行してください。" \
-		"After booting the new kernel, for the source version answer yes to removing old workarounds in ./configure, then run sudo make install. For the .deb version, run sudo fdtp-pomera-setup."
-	# What happens after the reboot, step by step (user, 2026-11-04).
-	say "再起動後の流れです。" "What happens after reboot:"
-	say "  1. まず、現在のカーネル（配布元: https://www.ekesete.net/log/?p=9565）で起動します。" "  1. The Pomera first starts with the current kernel (distributed at https://www.ekesete.net/log/?p=9565)."
-	say "  2. ログインの画面が一度出ますが、ログインせずに 1 分ほど待ってください。画面が流れ出して pomera-kernel（試験版）が起動し、もう一度ログインの画面が出ます（最初の画面でログインしても、切り替わる時に切れます）。" \
-		"  2. A login prompt appears once; do not log in, wait about a minute. The screen scrolls as pomera-kernel (test release) starts, and the login prompt appears again (a login at the first prompt is cut off by the switch)."
-	say "  正常に起動した場合：約 2 分後に自動で確定し、U-Boot も書き換えます。以後はカーネルと U-Boot の組で起動します。" \
-		"  If it starts normally: it is confirmed by itself about 2 minutes later and U-Boot is rewritten too; from then on the Pomera starts with the kernel and U-Boot as a set."
-	say "    確定したかは sudo pomera-kernel status で確認できます。確定した後に、上の手順で、要らなくなった追加対策を解除してください。" \
-		"    Check confirmation with sudo pomera-kernel status. Once confirmed, remove the workarounds it no longer needs as described above."
-	say "  試し起動に失敗した場合：約 5 分以内に自動で現在のカーネル（配布元: https://www.ekesete.net/log/?p=9565）に戻ります（U-Boot は書き換えません）。" \
-		"  If the trial boot fails: the Pomera returns automatically to the current kernel (distributed at https://www.ekesete.net/log/?p=9565) within about 5 minutes (U-Boot is not rewritten)."
-	# install_pomera.sh says "reboot" once at its end; tell it a new kernel is waiting.
-	if [ -n "${FDTP_KERNEL_APT_NEW_FILE:-}" ]; then
-		echo new > "$FDTP_KERNEL_APT_NEW_FILE"
-	else
-		say "再起動してください（sudo reboot）。" "Please reboot (sudo reboot)."
-	fi
-fi

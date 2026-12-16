@@ -81,6 +81,15 @@ fdtp -v      # 版を出す
 
 ## 入れ方
 
+### ポメラ DM250 では SD イメージをおすすめします
+
+ポメラ DM250（日本語版）には、FDTP とおすすめの設定が最初から入った Debian 13 の SD イメージ（自前のカーネル pomera-kernel）を用意しています: https://github.com/yasoteien/pomera-dm250-image 。イメージの利用者は `./configure` を流す必要はありません。内蔵メモリと純正の電子辞書は最初の起動で自動で設定し、できなかった時はログインの時に `sudo fdtp-pomera-setup` を案内します。
+
+FDTP が面倒を見るのは、このイメージ（pomera-kernel）だけです。ichinomoto 氏の Debian 13 イメージ（D250 用、https://www.ekesete.net/log/?p=9565）のカーネル向けの対策（Wi-Fi の PIO・停止時の自動再起動、PD ハブ経由の充電、CVE-2026-98432 の対策）とその設問は、1.18 で凍結しました。1.18 はタグ `v1.18` と branch `ichinomoto-kernel` に残してあります。
+
+- そのカーネルで 1.19 以降を入れると、`./configure`・`fdtp-pomera-setup`・.deb の導入は、ポメラの設定を何も聞かず何も変えず、その旨を出します。
+- 1.18 までに入れた対策は、そのまま動きます。残っている物があれば、その一覧と、1.18 の台本での外し方を出します。
+
 ### リリースの .deb から
 
 [Releases](https://github.com/yasoteien/fdtp/releases) に、ポメラ向け（armhf）と PC 向け（amd64）の `.deb` があります。
@@ -101,18 +110,13 @@ sudo make install           # 消すときは sudo make uninstall
 `./configure` は、ビルドに要るライブラリがあるかを調べます。足りない物があれば止まり、Debian のパッケージ名を入れた `sudo apt install` の行を出します。続けて、いくつか質問をします。どの質問も、先に何をするかと戻し方を短く説明してから聞きます。
 
 1. **画面の言語**: 日本語・English・auto（`LANG` に従う）。あとから `z` でも変えられます。
-2. **ポメラ DM250 の時だけ**: Wi-Fi の安定化。DM250 の Debian 13 では、SD カード・内蔵メモリ・Wi-Fi が 1 つの DMA を共用しています。その不具合で、3 つが同時に止まる事があります。そこで、Wi-Fi の省電力を切り、ハードウェアの watchdog を使い、Wi-Fi だけ DMA をやめて PIO にします。
-   - PIO にするには、SD カードの 1 MiB を書き換えます。ekesete.net の Debian 13 イメージ（D250 用）で作った SD に限ります。中身が違えば何もしません。
-   - 書き換える前に、元の 1 MiB を保存します。戻すには `sudo sh scripts/pomera/pomera_dma_pio.sh restore` です。
-   - `sudo make install` は、SD に書く前にもう一度聞きます。
-   - 電池の持ちが少し悪くなり、Wi-Fi が遅くなる事があります。終わったら再起動が要ります。
-3. **ポメラ DM250 の時だけ**: 内蔵メモリを `/mnt/pomera-internal` へつなぎます。読み取り専用（既定）・読み書き・マウントしない、の 3 つから選びます。場所が見つからない時は質問を飛ばし、前の設定を残します。やめるには `sudo sh scripts/pomera/pomera_mount_internal.sh unpersist` です。
+2. **ポメラ DM250 で pomera-kernel の時だけ**: Wi-Fi の省電力（既定はオン）。「いいえ」でオフにします（`/etc/NetworkManager/conf.d/90-pomera-wifi-powersave.conf` を置きます）。戻すには `sudo sh scripts/pomera/pomera_wifi_ps.sh on` です。
+3. **ポメラ DM250 で pomera-kernel の時だけ**: 内蔵メモリを `/mnt/pomera-internal` へつなぎます。読み取り専用（既定）・読み書き・マウントしない、の 3 つから選びます。場所が見つからない時は質問を飛ばし、前の設定を残します。やめるには `sudo sh scripts/pomera/pomera_mount_internal.sh unpersist` です。
    - 読み書きを選ぶと、注意を説明してもう一度確認します。止まった時に書いていたファイルは、元に戻らない事があります。
    - 起動時に使用中の印が残っていた時だけ、`dosfstools` の `fsck.fat -n` で点検します。自動修復はしません。問題があれば読み取り専用でつなぎ、ログイン時と FDTP の起動時に知らせます。
+4. **ポメラ DM250 で pomera-kernel の時だけ**: `/etc/adjtime` が現地時間（LOCAL）の時、内蔵時計を UTC として読む設定に変えるかを聞きます。
 
-4. **ポメラ DM250 の時だけ**: PD ハブ経由の充電を改善します（既定は有効）。USB の入力上限が 2A 未満の時に 2A にします。CPU を約 4% 使用し、充電 LED には任意の `python3-libgpiod` が必要です。やめるには `sudo sh scripts/pomera/pomera_pdcharge.sh remove`。確かめたのは ekesete.net の D250 用 Debian 13.7（カーネル `6.18.41-g653d8276acb7`）です。イメージが新しくなると要らなくなったり合わなくなったりするかもしれないので、入れ替えたらまず pdcharge 無しで充電の様子を確かめてください（版が違うと警告を出します）。
-
-5. **ポメラ DM250 の時だけ**: CVE-2026-98432 の対策をします（既定は有効）。Linux の IPv4 TCP が IP オプション付き SYN で解放済みのメモリを使う不具合を避けるため、IP オプション付きの IPv4 TCP パケットを nftables で破棄します。通常の通信には IP オプションはなく、RTP-MIDI・mDNS・LocalSend・ssh には影響しません。IGMP は通します。対象の DM250 カーネルの時だけ質問します。nftables パッケージが無ければ入れ、既存のルールを残して専用ファイルを追加します。「いいえ」は前の設定を外します。状態は `sudo sh scripts/pomera/pomera_cve_2026_98432.sh status`、やめるには `sudo sh scripts/pomera/pomera_cve_2026_98432.sh remove` です。このイメージのカーネルが `6.18.56` 以降になれば不要です。Debian 純正カーネルは `apt upgrade` で直りますが、このイメージの作者のカーネルはパッケージがなく、apt では直りません。
+ポメラ DM250 でほかのカーネル（ichinomoto 氏のイメージ）の時は、ポメラの質問はしません（上の「ポメラ DM250 では SD イメージをおすすめします」）。
 
 オプション: `--yes`（既定の答えで進む）、`--lang=ja|en|auto`、`--prefix=DIR`（既定は `/usr/local`）、`--no-pomera`（ポメラの質問をしない）。`sudo make uninstall` はポメラの設定を戻しません。戻し方を表示します。
 
@@ -186,7 +190,7 @@ iOS 版は [Retro MIDI Player Mobile](https://apps.apple.com/jp/app/retro-midi-p
 - **ポメラ DM250US**（US 版）: 確かめていません。キーは US 配列で、矢印キーの並びも違います。Alt と右 Shift が同じ経路（gpio-keys）で来るか、内蔵メモリが同じ位置にあるかも分かっていません。
 - **ポメラ DM200**: 確かめていません。SoC（Rockchip RK3128）と 1024x600 の画面は同じですが、DM200 用の Debian 13 で DRM/KMS が使えるかは分かりません。メモリも 512MB です。`./configure` が Pomera の設定を聞くのは DM250 の時だけです。
 - **Raspberry Pi など**、DRM/KMS が使える Debian 13 の機械: 動くと見込んでいますが、実機では確かめていません。
-- Wi-Fi の PIO は、ekesete.net の Debian 13 イメージ（D250 用）で作った SD に限ります。
+- ポメラ DM250 は、自前の SD イメージ（pomera-kernel）で確かめています。ichinomoto 氏のイメージのカーネルでの確認は 1.18 までです。
 
 FDTP は無保証です（AGPL の 15 条・16 条）。お使いの機械で動かない所があれば、ご自分の手元で直していただいてかまいません。
 

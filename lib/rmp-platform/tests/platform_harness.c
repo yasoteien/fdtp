@@ -106,6 +106,8 @@ int rmp_kms_wait_vblank(RmpKms *k, unsigned sequence)
     return 0;
 }
 double rmp_kms_refresh_period(const RmpKms *k) { (void)k; return H_PERIOD; }
+/* Read only on the X11 path, which these tests do not take. */
+double rmp_kms_active_refresh_period(const char *card) { (void)card; return 0; }
 unsigned long rmp_kms_flip_count(const RmpKms *k) { (void)k; return (unsigned long)h_flips; }
 int rmp_kms_flip_record(const RmpKms *k, unsigned long index, double *time, unsigned *sequence)
 {

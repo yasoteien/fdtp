@@ -44,6 +44,10 @@ bool rmp_kms_flip_pending(const RmpKms *kms);
 int rmp_kms_wait_vblank(RmpKms *kms, unsigned sequence);
 /* Nominal frame period of the mode, seconds. */
 double rmp_kms_refresh_period(const RmpKms *kms);
+/* The refresh period (seconds) of the first active CRTC on `card` (NULL:
+ * /dev/dri/card0), read without becoming DRM master (for X11, where the X
+ * server owns the display). 0 if it cannot be read. */
+double rmp_kms_active_refresh_period(const char *card);
 /* Completed flips (vblank time in CLOCK_MONOTONIC seconds, vblank sequence).
  * Records older than the last 64 return -1. */
 unsigned long rmp_kms_flip_count(const RmpKms *kms);

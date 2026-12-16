@@ -438,6 +438,11 @@ static void take_drop(App *a)
 }
 int main(int argc,char **argv)
 {
+    /* 2026-12-16 (docs/POMERA_SOFTWARE_RULES.md 3): with no TZ, glibc's localtime() stats
+     * /etc/localtime on every call; the file list calls it once per entry on every redraw.
+     * Fixing TZ makes glibc read the zone file once. */
+    if(!getenv("TZ")) setenv("TZ",":/etc/localtime",1);
+    tzset();
     /* --headless must work on machines with no DRM device, tty or GL context. */
     for(int i=1;i<argc;++i) if(!strcmp(argv[i],"--headless")) return headless_main(argc,argv);
     rmp_platform_options options; rmp_platform_default_options(&options);

@@ -12,21 +12,16 @@ configure's view of the machine (uname, /proc/device-tree, id -u, the
 internal memory probe, pkg-config, the compiler) is replaced through its
 FDTP_CONFIGURE_* variables, config.mk goes to a temporary directory, and
 make install runs with DESTDIR (which also skips the Pomera part).
-pomera/make_pio.py is tried on a small device tree made here; the real
-sha256 values can only be checked on a DM250's SD.
+The scripts the own SD image runs on its first boot (install_pomera.sh,
+pomera_mount_internal.sh, pomera_mount_dict.sh) are checked for the way it
+calls them (test_image_contract).
 """
-import contextlib
-import hashlib
-import importlib.util
-import io
 import os
 import re
 import shutil
-import struct
 import subprocess
 import sys
 import tempfile
-from unittest import mock
 
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIGURE = os.path.join(APP, "configure")
@@ -103,7 +98,7 @@ class Machine:
 
     def configure(self, *args, uname="Linux", uid="1000", probe=None, tty=None, stdin="", lang=None, term=None,
                   pc="libdrm gbm egl glesv2 xcb libjpeg libpng libwebp zlib expat",
-                  libs="gif mupdf uim uim-scm", shell="sh", heif="yes", apt=None, brew=None, pdcharge_probe=None, cve_probe="exit 1", ownkernel="no", adjtime=None, wifi_default=None, kernel_root=None, dict_probe="exit 1"):
+                  libs="gif mupdf uim uim-scm", shell="sh", heif="yes", apt=None, brew=None, ownkernel="no", adjtime=None, wifi_default=None, kernel_root=None, dict_probe="exit 1", legacy_root=None):
         if os.path.exists(self.out):
             os.remove(self.out)
         env = base_env(FDTP_CONFIG_MK=self.out, FDTP_CONFIGURE_UNAME=uname, FDTP_CONFIGURE_DT=self.dt,
@@ -112,10 +107,9 @@ class Machine:
                        FDTP_CONFIGURE_ADJTIME=adjtime or os.path.join(self.root, "no-adjtime"),
                        POMERA_WIFI_PS_DEFAULT=wifi_default or "y", PKG_CONFIG=self.pkg_config, CC=self.cc, FAKE_PC=pc, FAKE_LIBS=libs,
                        FDTP_CONFIGURE_PROBE=probe if probe is not None else "echo should-not-run; exit 1",
-                       FDTP_CONFIGURE_DICT_PROBE=dict_probe, FDTP_CONFIGURE_CVE_PROBE=cve_probe, FDTP_CONFIGURE_HEIF=heif, FDTP_CONFIGURE_BREW=brew or os.path.join(self.root, "no-brew"),
+                       FDTP_CONFIGURE_DICT_PROBE=dict_probe, FDTP_CONFIGURE_HEIF=heif,
+                       FDTP_LEGACY_ROOT=legacy_root or os.path.join(self.root, "no-legacy-root"), FDTP_CONFIGURE_BREW=brew or os.path.join(self.root, "no-brew"),
                        FDTP_CONFIGURE_APT=apt or "echo apt-should-not-run; false")
-        if pdcharge_probe is not None:
-            env["FDTP_CONFIGURE_PDCHARGE_PROBE"] = pdcharge_probe
         if uname == "Darwin":
             env["CC"] = "cc"
         if tty:
@@ -182,15 +176,17 @@ def test_darwin(m):
     print("== macOS")
     code, text, mk = m.configure("--yes", "--no-pomera", "--prefix=/opt/fdtp/", uname="Darwin")
     check(code == 0, "Darwin --yes failed: " + text)
-    check(mk == {"FDTP_CONFIGURED": "yes", "PREFIX": "/opt/fdtp", "FDTP_LANGUAGE": "auto", "POMERA_STABILITY": "no",
-                 "POMERA_INTERNAL": "keep", "POMERA_DICT": "keep", "POMERA_PDCHARGE": "keep", "POMERA_CVE": "keep", "POMERA_WIFI_PS": "keep",
-                 "POMERA_CLEAN_OLD": "keep", "POMERA_RTC": "keep", "POMERA_KERNEL_APT": "keep", "HAVE_XCB": "no", "HAVE_UIM": "no"}, "Darwin config.mk: %s" % mk)
+    check(mk == {"FDTP_CONFIGURED": "yes", "PREFIX": "/opt/fdtp", "FDTP_LANGUAGE": "auto",
+                 "POMERA_INTERNAL": "keep", "POMERA_DICT": "keep", "POMERA_WIFI_PS": "keep",
+                 "POMERA_RTC": "keep", "POMERA_KERNEL_APT": "keep", "HAVE_XCB": "no", "HAVE_UIM": "no"}, "Darwin config.mk: %s" % mk)
     check("Wi-Fi" not in text and "pkg-config" not in text, "Darwin asked about the Pomera or pkg-config")
     check("make install is for Linux" in text, "Darwin: no note that make install is for Linux")
     # The Pomera questions never come on the Mac, even with a DM250 tree.
     m.device(POMERA_DT)
     code, text, mk = m.configure("--yes", uname="Darwin")
-    check(code == 0 and mk and mk["POMERA_STABILITY"] == "no" and "Wi-Fi" not in text, "Darwin with a DM250 tree")
+    check(code == 0 and mk and mk["POMERA_WIFI_PS"] == "keep" and "Wi-Fi" not in text, "Darwin with a DM250 tree")
+    code, text, mk = m.configure("--yes", uname="Darwin", ownkernel="yes")
+    check(code == 0 and mk and mk["POMERA_WIFI_PS"] == "keep" and "Wi-Fi" not in text, "Darwin with a DM250 tree, pomera-kernel")
     m.device()
     env = base_env(FDTP_CONFIG_MK=m.out, FDTP_CONFIGURE_UNAME="Darwin", CC="no-such-cc-fdtp")
     os.path.exists(m.out) and os.remove(m.out)
@@ -236,43 +232,78 @@ def test_options(m):
     check(code == 0 and "--prefix" in text, "--help")
 
 
+LEGACY_EN = "were frozen in FDTP 1.18"
+LEGACY_JA = "FDTP 1.18 で凍結しました"
+
+
 def test_pomera(m):
     print("== Pomera DM250")
     m.device(POMERA_DT, b"King Jim Pomera DM250\0")
+    # Not pomera-kernel (ichinomoto's image): nothing asked, the notice instead.
     code, text, mk = m.configure("--yes")
-    check(code == 0 and mk and mk["POMERA_STABILITY"] == "yes" and mk["POMERA_INTERNAL"] == "keep" and mk["POMERA_PDCHARGE"] == "keep", "DM250 --yes: %s" % mk)
+    check(code == 0 and mk and mk["POMERA_INTERNAL"] == "keep" and mk["POMERA_WIFI_PS"] == "keep"
+          and mk["POMERA_DICT"] == "keep" and mk["POMERA_KERNEL_APT"] == "keep" and mk["POMERA_RTC"] == "keep", "DM250 other kernel --yes: %s" % mk)
+    for gone in ("POMERA_STABILITY", "POMERA_PDCHARGE", "POMERA_CVE", "POMERA_CLEAN_OLD"):
+        check(gone not in mk, "config.mk still has " + gone)
+    check(LEGACY_EN in text and "ichinomoto" in text and "pomera-dm250-image" in text and "tree/ichinomoto-kernel" in text,
+          "other kernel: no frozen notice: " + text)
+    check("Answer: [" not in text and "[1/2/3]" not in text and "should-not-run" not in text,
+          "other kernel: something was asked: " + text)
+    check("ichinomoto's image were frozen in FDTP 1.18" in text, "other kernel: summary line missing: " + text)
+    code, text, mk = m.configure("--yes", uid="0", probe="echo vfat", adjtime=adjtime_local(m), lang="ja_JP.UTF-8")
+    check(code == 0 and mk["POMERA_INTERNAL"] == "keep" and mk["POMERA_RTC"] == "keep" and LEGACY_JA in text and "ichinomoto 氏" in text,
+          "other kernel, root, LOCAL: asked anyway: %s %s" % (mk, text))
+    # The 1.18 leftovers are listed by their files, with the 1.18 command.
+    lr = os.path.join(m.root, "legacy-root")
+    for f in ("etc/systemd/system/pdcharge.service", "etc/nftables.d/fdtp-cve-2026-98432.nft",
+              "etc/udev/rules.d/92-pomera-dma.rules", "etc/systemd/system.conf.d/90-pomera-watchdog.conf",
+              "var/lib/fdtp/rsce-backup-20261101000000.bin", "var/lib/fdtp/rsce-backup-20261102000000.bin"):
+        os.makedirs(os.path.dirname(os.path.join(lr, f)), exist_ok=True)
+        open(os.path.join(lr, f), "w").close()
+    code, text, mk = m.configure("--yes", legacy_root=lr)
+    code2, text2, mk2 = m.configure("--yes", ownkernel="yes", legacy_root=lr)
+    for want in ("pomera_pdcharge.sh remove", "pomera_cve_2026_98432.sh remove", "92-pomera-dma.rules",
+                 "90-pomera-watchdog.conf", "pomera_stability.sh remove-old",
+                 "(sudo sh pomera_dma_pio.sh restore /var/lib/fdtp/rsce-backup-20261102000000.bin)",
+                 "git clone -b ichinomoto-kernel https://github.com/yasoteien/fdtp"):
+        check(want in text, "other kernel leftovers lack %s: %s" % (want, text))
+    check(code == 0 and code2 == 0 and "pomera_pdcharge.sh remove" in text2 and "pomera_dma_pio.sh restore" not in text2,
+          "pomera-kernel leftovers (PIO backup only off pomera-kernel): " + text2)
+    code, text, mk = m.configure("--yes", ownkernel="yes")
+    check("Workarounds from FDTP 1.18" not in text and LEGACY_EN not in text, "pomera-kernel without leftovers: notice shown: " + text)
+    # pomera-kernel: the questions of the own image.
+    code, text, mk = m.configure("--yes", ownkernel="yes")
+    check(code == 0 and mk and mk["POMERA_WIFI_PS"] == "on" and mk["POMERA_INTERNAL"] == "keep" and mk["POMERA_KERNEL_APT"] == "source",
+          "DM250 pomera-kernel --yes: %s" % mk)
     check("Finding the internal memory needs root" in text and "should-not-run" not in text, "not root: probe not skipped")
-    i_notes, i_ask = text.find("Notes:"), text.find("Set up Wi-Fi freeze workarounds?\nIf yes: disable power saving and enable automatic restart on a freeze; SD rewriting is confirmed separately\nIf no: keep existing settings\nAnswer: [Y/n]")
-    check(0 <= i_notes < i_ask, "Wi-Fi: the notes are not before [Y/n]")
-    check("pomera/pomera_dma_pio.sh restore" in text and "24 MiB" in text, "Wi-Fi: undo or what is rewritten not told")
+    check("Enable Wi-Fi power saving?" in text and "PIO" not in text and "24 MiB" not in text and "nftables" not in text
+          and "PD hub charging?" not in text, "pomera-kernel: an old question: " + text)
     # Only the model, upper case.
     m.device(None, b"KING JIM POMERA DM250\0")
-    code, text, mk = m.configure("--yes")
-    check(mk and mk["POMERA_STABILITY"] == "yes", "DM250 from the model only")
+    code, text, mk = m.configure("--yes", ownkernel="yes")
+    check(mk and mk["POMERA_WIFI_PS"] == "on", "DM250 from the model only")
     m.device(POMERA_DT)
-    code, text, mk = m.configure("--yes", "--no-pomera")
-    check(mk and mk["POMERA_STABILITY"] == "no" and "Wi-Fi" not in text, "--no-pomera asked")
+    code, text, mk = m.configure("--yes", "--no-pomera", ownkernel="yes")
+    check(mk and mk["POMERA_WIFI_PS"] == "keep" and "Wi-Fi" not in text, "--no-pomera asked")
     # Root: the probe finds the FAT.
-    code, text, mk = m.configure("--yes", uid="0", probe="echo vfat")
+    code, text, mk = m.configure("--yes", uid="0", probe="echo vfat", ownkernel="yes")
     check(mk and mk["POMERA_INTERNAL"] == "ro", "root, vfat found: %s" % mk)
     i_notes, i_ask = text.find("To stop either setting:"), text.find("How should Linux use the Pomera internal documents (1 read only, default on Enter / 2 edit and save too / 3 remove automatic access at boot)? [1/2/3]")
     check(0 <= i_notes < i_ask and "unpersist" in text and "/etc/fstab" in text, "internal: undo instructions not before choice")
-    code, text, mk = m.configure("--yes", uid="0", probe="echo ext4")
+    code, text, mk = m.configure("--yes", uid="0", probe="echo ext4", ownkernel="yes")
     check(mk and mk["POMERA_INTERNAL"] == "keep" and "Mount the internal memory" not in text and "skipped" in text,
           "root, no FAT: %s" % text)
-    code, text, mk = m.configure("--yes", uid="0", probe="exit 1")
+    code, text, mk = m.configure("--yes", uid="0", probe="exit 1", ownkernel="yes")
     check(mk and mk["POMERA_INTERNAL"] == "keep" and "skipped" in text, "root, probe failed")
-    # Interactive, in Japanese: language 1 (after a wrong answer), Wi-Fi no, internal default.
-    code, text, mk = m.configure(uid="0", probe="echo exfat", tty="yes", stdin="9\n1\nn\n\n", lang="ja_JP.UTF-8")
-    check(code == 0 and mk and mk["FDTP_LANGUAGE"] == "ja" and mk["POMERA_STABILITY"] == "no" and mk["POMERA_INTERNAL"] == "ro",
+    # Interactive, in Japanese: language 1 (after a wrong answer), Wi-Fi power saving no, internal default.
+    code, text, mk = m.configure(uid="0", probe="echo exfat", tty="yes", stdin="9\n1\nn\n\n", lang="ja_JP.UTF-8", ownkernel="yes")
+    check(code == 0 and mk and mk["FDTP_LANGUAGE"] == "ja" and mk["POMERA_WIFI_PS"] == "off" and mk["POMERA_INTERNAL"] == "ro",
           "interactive ja: %s %s" % (mk, text))
-    check("== Wi-Fi の安定化（Pomera DM250 だけ） ==" in text and "1・2・3 のどれかで" in text, "ja messages")
-    i_notes, i_ask = text.find("注意:"), text.find("Wi-Fi が固まる不具合への対策を設定しますか？\nはいの場合：省電力オフ・停止時の自動再起動を設定、SD の書き換えは別途確認\nいいえの場合：既存設定を変更しない\n入力: [Y/n]")
-    check(0 <= i_notes < i_ask, "ja: notes not before [Y/n]")
+    check("Wi-Fi の省電力をオンにしますか？" in text and "1・2・3 のどれかで" in text, "ja messages")
     check(0 <= text.find("設定をやめるには:") < text.find("ポメラの内蔵文書を Linux でどう使いますか（1 読むだけ〈Enter 時の既定〉／2 編集・保存も行う／3 起動時に自動で使う設定を解除する）[1/2/3]"), "ja internal: undo instructions after choice")
     # Choose rw, decline its warning, and choose no; confirm rw; reject invalid input.
     for answers, expected in (("2\nn\n3\n", "no"), ("2\ny\n", "rw"), ("x\n1\n", "ro")):
-        code, text, mk = m.configure("--lang=en", uid="0", probe="echo vfat", tty="yes", stdin="n\n" + answers)
+        code, text, mk = m.configure("--lang=en", uid="0", probe="echo vfat", tty="yes", stdin="n\n" + answers, ownkernel="yes")
         check(code == 0 and mk and mk.get("POMERA_INTERNAL") == expected,
               "interactive internal %r: %s %s" % (answers, mk, text))
         if answers.startswith("2"):
@@ -283,21 +314,30 @@ def test_pomera(m):
         if answers.startswith("x"):
             check("Please answer 1, 2 or 3." in text and text.count("How should Linux use the Pomera internal documents (1 read only, default on Enter / 2 edit and save too / 3 remove automatic access at boot)? [1/2/3]") >= 2, "invalid internal choice: " + text)
     # y/n: a wrong answer is asked again; EOF takes the default.
-    code, text, mk = m.configure(tty="yes", stdin="2\nmaybe\nn\n")
-    check(mk and mk["FDTP_LANGUAGE"] == "en" and mk["POMERA_STABILITY"] == "no" and "Please answer y or n." in text,
+    code, text, mk = m.configure(tty="yes", stdin="2\nmaybe\nn\n", ownkernel="yes")
+    check(mk and mk["FDTP_LANGUAGE"] == "en" and mk["POMERA_WIFI_PS"] == "off" and "Please answer y or n." in text,
           "interactive en: %s" % mk)
-    code, text, mk = m.configure(tty="yes", stdin="")
-    check(mk and mk["FDTP_LANGUAGE"] == "auto" and mk["POMERA_STABILITY"] == "yes", "interactive EOF: %s" % mk)
+    code, text, mk = m.configure(tty="yes", stdin="", ownkernel="yes")
+    check(mk and mk["FDTP_LANGUAGE"] == "auto" and mk["POMERA_WIFI_PS"] == "on", "interactive EOF: %s" % mk)
     # Not a terminal: the defaults, said so.
-    code, text, mk = m.configure(tty="no", lang="ja_JP.UTF-8")
-    check(mk and mk["POMERA_STABILITY"] == "yes" and "端末ではない" in text, "not a terminal")
+    code, text, mk = m.configure(tty="no", lang="ja_JP.UTF-8", ownkernel="yes")
+    check(mk and mk["POMERA_WIFI_PS"] == "on" and "端末ではない" in text, "not a terminal")
     # The Linux console cannot show Japanese.
-    code, text, mk = m.configure("--yes", lang="ja_JP.UTF-8", term="linux")
-    check("Set up Wi-Fi freeze workarounds?\nIf yes: disable power saving and enable automatic restart on a freeze; SD rewriting is confirmed separately\nIf no: keep existing settings\nAnswer:" in text and "cannot show Japanese" in text, "TERM=linux not in English")
+    code, text, mk = m.configure("--yes", lang="ja_JP.UTF-8", term="linux", ownkernel="yes")
+    check("Enable Wi-Fi power saving?\nIf yes: also remove earlier power-saving-off settings\nIf no: turn power saving off\nAnswer:" in text and "cannot show Japanese" in text, "TERM=linux not in English")
     for sh in SHELLS:
-        code, text, mk = m.configure("--yes", uid="0", probe="echo vfat", lang="ja_JP.UTF-8", shell=sh)
+        code, text, mk = m.configure("--yes", uid="0", probe="echo vfat", lang="ja_JP.UTF-8", shell=sh, ownkernel="yes")
         check(code == 0 and mk and mk["POMERA_INTERNAL"] == "ro", "%s: %s" % (sh, text))
+        code, text, mk = m.configure("--yes", lang="ja_JP.UTF-8", shell=sh)
+        check(code == 0 and LEGACY_JA in text, "%s other kernel: %s" % (sh, text))
     m.device()
+
+
+def adjtime_local(m):
+    path = os.path.join(m.root, "adjtime-local")
+    with open(path, "w") as f:
+        f.write("0.0 0 0.0\n0\nLOCAL\n")
+    return path
 
 
 def test_heif(m):
@@ -406,16 +446,21 @@ def test_install(m):
     check(code == 0 and not os.path.exists(rc), "install without config.mk wrote fdtprc")
     # Pomera answers: uninstall tells how to undo them.
     with open(m.out, "a") as f:
-        f.write("POMERA_STABILITY = yes\nPOMERA_INTERNAL = ro\nPOMERA_PDCHARGE = yes\nPOMERA_CVE = yes\n")
+        f.write("POMERA_INTERNAL = ro\nPOMERA_WIFI_PS = off\nPOMERA_DICT = yes\n")
     code, text = make(["uninstall"] + common, env)
-    check("pomera_stability.sh remove" in text and "pomera_dma_pio.sh restore" in text and "unpersist" in text,
-          "uninstall: how to undo the Pomera settings")
-    check("pomera_pdcharge.sh remove" in text, "uninstall: how to undo PD charging")
-    check("pomera_cve_2026_98432.sh remove" in text, "uninstall: how to undo CVE mitigation")
+    check("pomera_wifi_ps.sh on" in text and "pomera_mount_internal.sh unpersist" in text and "pomera_mount_dict.sh unpersist" in text,
+          "uninstall: how to undo the Pomera settings: " + text)
+    for gone in ("pomera_stability.sh", "pomera_dma_pio.sh", "pomera_pdcharge.sh", "pomera_cve_2026_98432.sh"):
+        check(gone not in text, "uninstall names a removed script: " + gone)
     code, text = run(["make", "-n", "-C", APP, "install"] + common, env=env)
     check("install_pomera.sh" in text, "make -n install: no Pomera part")
-    check(re.search(r'POMERA_PDCHARGE=["\']?yes["\']?', text), "make install did not pass PD answer: " + text)
-    check(re.search(r'POMERA_CVE=["\']?yes["\']?', text), "make install did not pass CVE answer: " + text)
+    # A config.mk from 1.18 with the old answers only: nothing to do, nothing passed.
+    old = os.path.join(m.root, "old118.mk")
+    with open(old, "w") as f:
+        f.write("POMERA_STABILITY = yes\nPOMERA_PDCHARGE = yes\nPOMERA_CVE = yes\nPOMERA_CLEAN_OLD = yes\n")
+    code, text = run(["make", "-n", "-C", APP, "install", "FDTP_CONFIG_MK=" + old, "INSTALL_EXE=" + fake, "UNAME=Linux"], env=env)
+    check(code == 0 and not re.search(r"POMERA_(STABILITY|PDCHARGE|CVE|CLEAN_OLD)", text),
+          "1.18 config.mk with old answers: " + text)
     # A legacy config containing only the old setting is translated for the installer.
     legacy = os.path.join(m.root, "legacy.mk")
     with open(legacy, "w") as f:
@@ -426,7 +471,7 @@ def test_install(m):
           "legacy config did not pass ro to installer: " + text)
     # New answers are forwarded even when they are the only requested action.
     for key, value in (("POMERA_WIFI_PS", "off"), ("POMERA_WIFI_PS", "on"),
-                       ("POMERA_CLEAN_OLD", "yes"), ("POMERA_RTC", "yes"),
+                       ("POMERA_RTC", "yes"),
                        ("POMERA_KERNEL_APT", "yes"), ("POMERA_KERNEL_APT", "source"),
                        ("POMERA_DICT", "yes"), ("POMERA_DICT", "no")):
         with open(legacy, "w") as f:
@@ -465,132 +510,21 @@ def test_make_reads_config(m):
     check(code == 0, "make -n (all) with config.mk: " + text[-300:])
 
 
-# ---- make_pio.py on a small device tree ----------------------------------------------
-
-def fdt(nodes, nop=()):
-    """A flattened device tree: nodes is [(path, [(name, value)])] in
-    order (one level under /); properties (path, name) in nop are written
-    as FDT_NOP words of the same size."""
-    strings, offsets, struct_ = b"", {}, b""
-
-    def name_off(n):
-        nonlocal strings
-        if n not in offsets:
-            offsets[n] = len(strings)
-            strings += n.encode() + b"\0"
-        return offsets[n]
-
-    def pad(b):
-        return b + b"\0" * (-len(b) % 4)
-
-    def prop(path, n, v):
-        word = struct.pack(">III", 3, len(v), name_off(n)) + pad(v)
-        return struct.pack(">I", 4) * (len(word) // 4) if (path, n) in nop else word
-
-    root_props = nodes[0][1]
-    struct_ += struct.pack(">I", 1) + pad(b"\0")
-    for n, v in root_props:
-        struct_ += prop("/", n, v)
-    for path, props in nodes[1:]:
-        struct_ += struct.pack(">I", 1) + pad(path[1:].encode() + b"\0")
-        for n, v in props:
-            struct_ += prop(path, n, v)
-        struct_ += struct.pack(">I", 2)
-    struct_ += struct.pack(">II", 2, 9)
-    rsv = b"\0" * 16
-    off_rsv = 40
-    off_struct = off_rsv + len(rsv)
-    off_strings = off_struct + len(struct_)
-    total = off_strings + len(strings)
-    head = struct.pack(">10I", 0xD00DFEED, total, off_struct, off_strings, off_rsv, 17, 16, 0, len(strings), len(struct_))
-    return head + rsv + struct_ + strings
-
-
-def region(dtb):
-    r = bytearray(1 << 20)
-    r[0:4] = b"RSCE"
-    r[0x400:0x400 + len(dtb)] = dtb
-    r[0x400 + len(dtb) + 64:0x400 + len(dtb) + 72] = b"trailing"
-    return bytes(r)
-
-
-def tree():
-    return [("/", [("compatible", b"kingjim,pomera-dm250\0rockchip,rk3128\0"), ("#address-cells", b"\0\0\0\1")]),
-            ("/mmc@10214000", [("compatible", b"rockchip,rk3128-dw-mshc\0"), ("dmas", b"\0\0\0\x0d\0\0\0\1"),
-                               ("dma-names", b"rx-tx\0")]),
-            ("/mmc@10218000", [("compatible", b"rockchip,rk3128-dw-mshc\0"), ("dmas", b"\0\0\0\x0d\0\0\0\2"),
-                               ("dma-names", b"rx-tx\0"), ("status", b"okay\0")]),
-            ("/serial@20064000", [("dmas", b"\0\0\0\x0d\0\0\0\3\0\0\0\x0d\0\0\0\4"), ("dma-names", b"tx\0rx\0")])]
-
-
-def sha(b):
-    return hashlib.sha256(b).hexdigest()
-
-
-def test_make_pio(tmp):
-    print("== make_pio.py on a small device tree")
-    sys.path.insert(0, POMERA)
-    try:
-        import make_pio
-    finally:
-        sys.path.pop(0)
-    src = region(fdt(tree()))
-    want = region(fdt(tree(), nop={("/mmc@10218000", "dmas"), ("/mmc@10218000", "dma-names")}))
-    check(len(src) == len(want) == 1 << 20, "test regions")
-    got = make_pio.wifi_pio(src)
-    check(got == want, "wifi_pio: not exactly the two properties as NOP")
-    diff = [i for i in range(len(src)) if src[i] != got[i]]
-    check(diff and 0x400 <= diff[0] and diff[-1] < 0x400 + len(fdt(tree())), "changes outside the device tree")
-    left = {(n, p) for t, _, _, n, p in make_pio.walk(make_pio.dtb_of(got)) if t == make_pio.PROP}
-    check(("/mmc@10218000", "dmas") not in left and ("/mmc@10218000", "dma-names") not in left
-          and ("/mmc@10214000", "dmas") in left and ("/serial@20064000", "dma-names") in left
-          and ("/mmc@10218000", "status") in left, "properties left: %s" % sorted(left))
-    # The command: only with the expected input and result.
-    i, o = os.path.join(tmp, "in.bin"), os.path.join(tmp, "out.bin")
-    with open(i, "wb") as f:
-        f.write(src)
-    script = os.path.join(POMERA, "make_pio.py")
-    code, text = run([sys.executable, "-B", script, i, o, "--expect-in", sha(src), "--expect-out", sha(want)])
-    check(code == 0 and open(o, "rb").read() == want, "make_pio.py with the test sha256s: " + text)
-    os.remove(o)
-    code, text = run([sys.executable, "-B", script, i, o])
-    check(code == 3 and not os.path.exists(o) and "not the known original" in text, "ORIG differs: did not stop: " + text)
-    code, text = run([sys.executable, "-B", script, i, o, "--expect-in", sha(src), "--expect-out", "0" * 64])
-    check(code == 4 and not os.path.exists(o) and not os.path.exists(o + ".tmp"), "WIFI differs: did not stop: " + text)
-    with open(i, "wb") as f:
-        f.write(src[:-1])
-    code, text = run([sys.executable, "-B", script, i, o, "--expect-in", sha(src[:-1])])
-    check(code == 3 and not os.path.exists(o), "short input accepted")
-    t = tree()
-    t[2] = ("/mmc@10218000", [p for p in t[2][1] if p[0] != "dma-names"])
-    bad = region(fdt(t))
-    with open(i, "wb") as f:
-        f.write(bad)
-    code, text = run([sys.executable, "-B", script, i, o, "--expect-in", sha(bad)])
-    check(code == 5 and not os.path.exists(o), "only dmas: did not stop: " + text)
-    nofdt = bytes(1 << 20)
-    with open(i, "wb") as f:
-        f.write(nofdt)
-    code, text = run([sys.executable, "-B", script, i, o, "--expect-in", sha(nofdt)])
-    check(code == 5 and not os.path.exists(o), "no device tree: did not stop: " + text)
-    # The same ORIG and WIFI everywhere.
-    for name in ("pomera_dma_pio.sh", "rescue_rsce.sh"):
-        with open(os.path.join(POMERA, name)) as f:
-            text = f.read()
-        check("ORIG=" + make_pio.ORIG in text and "WIFI=" + make_pio.WIFI in text, "%s: ORIG/WIFI differ from make_pio.py" % name)
-
-
 def test_install_pomera(m):
     print("== pomera/install_pomera.sh (without root)")
     script = os.path.join(POMERA, "install_pomera.sh")
     m.device(b"raspberrypi,4-model-b\0")
-    env = base_env(FDTP_CONFIGURE_DT=m.dt, POMERA_STABILITY="yes", POMERA_INTERNAL="ro", FDTP_MSG_LANG="en")
+    env = base_env(FDTP_CONFIGURE_DT=m.dt, POMERA_WIFI_PS="off", POMERA_INTERNAL="ro", FDTP_MSG_LANG="en")
     code, text = run(["sh", script], env=env)
     check(code == 0 and "Not a Pomera DM250" in text, "not a DM250: " + text)
     code, text = run(["sh", script], env=base_env(FDTP_CONFIGURE_DT=m.dt))
     check(code == 0 and text == "", "both no: did something: " + text)
+    # Only the answers of 1.18's workarounds: nothing to do, even on a DM250.
+    m.device(POMERA_DT)
+    code, text = run(["sh", script], env=base_env(FDTP_CONFIGURE_DT=m.dt, POMERA_STABILITY="yes", POMERA_PDCHARGE="yes",
+                                                  POMERA_CVE="yes", POMERA_CLEAN_OLD="yes"))
+    check(code == 0 and text == "", "1.18 answers only: did something: " + text)
     if os.geteuid() != 0:   # never run the real thing
-        m.device(POMERA_DT)
         code, text = run(["sh", script], env=env)
         check(code == 1 and "need root" in text, "DM250 without root: " + text)
     # Copy the installer beside a harmless mount script and fake root identity.
@@ -622,18 +556,108 @@ def test_install_pomera(m):
         code, text = run(["sh", os.path.join(fake_dir, "install_pomera.sh")], env=env)
         args = open(log).read().splitlines() if os.path.exists(log) else []
         check(code == 0 and args == want, "installer %s (persisted %s): %s %s" % (internal, persisted, args, text))
-    # Charging has an explicit keep state: declining removes an earlier service.
-    charge_log = os.path.join(m.root, "pdcharge-args")
-    with open(os.path.join(fake_dir, "pomera_pdcharge.sh"), "w") as f:
-        f.write('#!/bin/sh\necho "$*" >> "$FAKE_CHARGE_LOG"\n')
-    env.update(POMERA_INTERNAL="keep", FAKE_CHARGE_LOG=charge_log)
-    for answer, want in (("yes", ["install"]), ("no", ["remove"]), ("keep", [])):
-        if os.path.exists(charge_log):
-            os.remove(charge_log)
-        env["POMERA_PDCHARGE"] = answer
+    # Wi-Fi power saving goes to pomera_wifi_ps.sh.
+    ps_log = os.path.join(m.root, "wifi-ps-args")
+    with open(os.path.join(fake_dir, "pomera_wifi_ps.sh"), "w") as f:
+        f.write('#!/bin/sh\necho "$*" >> "$FAKE_PS_LOG"\n')
+    env.update(POMERA_INTERNAL="keep", FAKE_PS_LOG=ps_log)
+    for answer, want in (("off", ["off"]), ("on", ["on"]), ("keep", [])):
+        if os.path.exists(ps_log):
+            os.remove(ps_log)
+        env["POMERA_WIFI_PS"] = answer
         code, text = run(["sh", os.path.join(fake_dir, "install_pomera.sh")], env=env)
-        got = open(charge_log).read().splitlines() if os.path.exists(charge_log) else []
-        check(code == 0 and got == want, "installer PD %s: %s %s" % (answer, got, text))
+        got = open(ps_log).read().splitlines() if os.path.exists(ps_log) else []
+        check(code == 0 and got == want, "installer Wi-Fi power saving %s: %s %s" % (answer, got, text))
+    m.device()
+
+
+def test_wifi_ps(m):
+    print("== pomera/pomera_wifi_ps.sh (sandbox root, fake iw/systemctl)")
+    root = os.path.join(m.root, "wifi-ps")
+    os.makedirs(root, exist_ok=True)
+    log = os.path.join(root, "calls")
+    for name, body in (("iw", 'echo "iw $*" >> "$PS_LOG"'), ("systemctl", 'echo "ctl $*" >> "$PS_LOG"')):
+        with open(os.path.join(root, name), "w") as f:
+            f.write("#!/bin/sh\n" + body + "\n")
+        os.chmod(os.path.join(root, name), 0o755)
+    script = os.path.join(POMERA, "pomera_wifi_ps.sh")
+    # The file of 1.18's pomera_stability.sh install-ps, so a setting made then is seen.
+    conf = os.path.join(root, "etc/NetworkManager/conf.d/90-pomera-wifi-powersave.conf")
+    env = base_env(FDTP_WIFI_PS_ROOT=root, FDTP_WIFI_PS_IW=os.path.join(root, "iw"),
+                   FDTP_WIFI_PS_SYSTEMCTL=os.path.join(root, "systemctl"), FDTP_CONFIGURE_UID="0", PS_LOG=log)
+    for shell in SHELLS:
+        open(log, "w").close()
+        code, text = run([shell, script, "status"], env=env)
+        check(code == 1 and text == "", "status without the file: %d %r" % (code, text))
+        code, text = run([shell, script, "off"], env=env)
+        check(code == 0 and "wifi.powersave = 2" in open(conf).read(), "off: " + text)
+        code, text = run([shell, script, "status"], env=env)
+        check(code == 0 and text.strip() == conf, "status with the file: " + text)
+        code, text = run([shell, script, "on"], env=env)
+        check(code == 0 and not os.path.exists(conf), "on: " + text)
+        check(open(log).read().splitlines() == ["iw dev wlan0 set power_save off", "ctl reload NetworkManager",
+                                               "iw dev wlan0 set power_save on", "ctl reload NetworkManager"],
+              "wifi ps commands: " + open(log).read())
+        code, text = run([shell, script, "off"], env=dict(env, FDTP_CONFIGURE_UID="1000"))
+        check(code == 1 and "sudo" in text and not os.path.exists(conf), "off without root: " + text)
+        code, text = run([shell, script, "bogus"], env=env)
+        check(code == 2, "unknown mode: " + text)
+
+
+def test_image_contract(m):
+    """What the own SD image calls from /usr/share/fdtp/pomera on its first
+    boot (tools/image/firstboot/pomera-apply-internal of the Pomera tree,
+    not in this repository): the names, the subcommands, and install_pomera.sh
+    with the image's environment. Changing these breaks the image."""
+    print("== the own SD image's first boot (install_pomera.sh as the image calls it)")
+    for name in ("install_pomera.sh", "pomera_mount_internal.sh", "pomera_mount_dict.sh", "pomera_atok_mozc.py",
+                 "pomera-kernel.asc", "pomera_setup.sh", "pomera_kernel_apt.sh", "pomera_questions.sh"):
+        check(os.path.isfile(os.path.join(POMERA, name)), "image needs pomera/" + name)
+    internal = open(os.path.join(POMERA, "pomera_mount_internal.sh"), encoding="utf-8").read()
+    dictsh = open(os.path.join(POMERA, "pomera_mount_dict.sh"), encoding="utf-8").read()
+    for word in ("fstype)", "persisted)", "persist)"):
+        check(word in internal, "pomera_mount_internal.sh lacks " + word)
+    for word in ("probe)", "persisted)", "persist)"):
+        check(word in dictsh, "pomera_mount_dict.sh lacks " + word)
+    deb = open(os.path.join(APP, "tools", "make_deb.sh"), encoding="utf-8").read()
+    check('"/usr/share/fdtp/pomera/$b"' in deb and "/usr/sbin/fdtp-pomera-setup" in deb, "make_deb.sh: the image's paths")
+    fake = os.path.join(m.root, "image-contract")
+    os.makedirs(fake)
+    shutil.copy(os.path.join(POMERA, "install_pomera.sh"), fake)
+    log = os.path.join(fake, "calls")
+    bodies = {
+        "pomera_mount_internal.sh": 'echo "internal $*" >> "$IMG_LOG"\n',
+        "pomera_mount_dict.sh": 'echo "dict $*" >> "$IMG_LOG"\n',
+        "pomera_atok_mozc.py": '',
+        "pomera_wifi_ps.sh": 'echo "UNEXPECTED ps $*" >> "$IMG_LOG"\n',
+        "pomera_kernel_apt.sh": 'echo "UNEXPECTED kapt $*" >> "$IMG_LOG"\n',
+    }
+    for name, body in bodies.items():
+        with open(os.path.join(fake, name), "w") as f:
+            f.write("#!/bin/sh\n" + body)
+    bindir = os.path.join(fake, "bin")
+    os.makedirs(bindir)
+    for name, body in (("id", "echo 0"),
+                       ("getent", 'echo "$2:x:1000:1000::/srv/$2:/bin/bash"'),
+                       ("runuser", '[ "$1" = -u ] || exit 9; echo "runuser $2" >> "$IMG_LOG"; shift 3; exec "$@"'),
+                       ("python3", 'echo "atok $(basename "$1") $2 HOME=$HOME" >> "$IMG_LOG"'),
+                       ("timedatectl", 'echo "UNEXPECTED timedatectl $*" >> "$IMG_LOG"')):
+        with open(os.path.join(bindir, name), "w") as f:
+            f.write("#!/bin/sh\n" + body + "\n")
+        os.chmod(os.path.join(bindir, name), 0o755)
+    m.device(POMERA_DT, b"King Jim Pomera DM250\0")
+    # tools/image/firstboot/pomera-apply-internal, word for word (but the device tree).
+    env = base_env(SUDO_USER="user1", POMERA_INTERNAL="ro", POMERA_DICT="yes", FDTP_CONFIGURE_OWNKERNEL="yes",
+                   FDTP_MSG_LANG="ja", FDTP_CONFIGURE_DT=m.dt, IMG_LOG=log,
+                   PATH=bindir + os.pathsep + os.environ.get("PATH", ""))
+    for shell in SHELLS:
+        open(log, "w").close()
+        code, text = run([shell, os.path.join(fake, "install_pomera.sh")], env=env, stdin="")
+        calls = open(log).read().splitlines()
+        check(code == 0 and calls == ["internal persist", "dict persist", "runuser user1",
+                                      "atok pomera_atok_mozc.py install HOME=/srv/user1"],
+              "image first boot calls: %s %s" % (calls, text))
+        check("読み取り専用マウント" in text and "ATOK" in text and "sudo reboot" not in text, "image first boot messages: " + text)
     m.device()
 
 
@@ -642,18 +666,25 @@ def test_setup(m):
     the machine is replaced as for configure; nothing is set up."""
     print("== pomera/pomera_setup.sh (fdtp-pomera-setup; without root)")
     script = os.path.join(POMERA, "pomera_setup.sh")
+    sandbox = os.path.join(m.root, "setup-sandbox")
+    kroot = os.path.join(sandbox, "kernel")
+    for f in ("usr/share/keyrings/pomera-kernel.asc", "etc/apt/sources.list.d/pomera-kernel.sources"):
+        os.makedirs(os.path.dirname(os.path.join(kroot, f)), exist_ok=True)
+        open(os.path.join(kroot, f), "w").close()
 
-    def setup(*args, uid="1000", probe="echo should-not-run; exit 1", tty="no", stdin="", lang=None, heif="yes"):
+    def setup(*args, uid="1000", probe="echo should-not-run; exit 1", tty="no", stdin="", lang=None, heif="yes", own="no"):
         env = base_env(FDTP_CONFIGURE_DT=m.dt, FDTP_CONFIGURE_UID=uid, FDTP_CONFIGURE_PROBE=probe, FDTP_CONFIGURE_TTY=tty,
-                       FDTP_CONFIGURE_HEIF=heif, FDTP_CONFIGURE_CVE_PROBE="exit 1", FDTP_CONFIGURE_APT="echo apt-ran")
+                       FDTP_CONFIGURE_HEIF=heif, FDTP_CONFIGURE_APT="echo apt-ran", FDTP_CONFIGURE_OWNKERNEL=own,
+                       FDTP_KERNEL_APT_ROOT=kroot, FDTP_WIFI_PS_ROOT=os.path.join(sandbox, "ps"),
+                       FDTP_LEGACY_ROOT=os.path.join(sandbox, "legacy"))
         if lang:
             env["LANG"] = lang
         return run(["sh", script] + list(args), env=env, stdin=stdin)
 
     code, text = setup("--help")
-    check(code == 0 and "--undo" in text and "--status" in text, "setup --help: " + text)
+    check(code == 0 and "--undo" in text and "--status" in text and "FDTP_CONFIGURE_" not in text, "setup --help: " + text)
     code, text = setup("--bogus")
-    check(code == 2 and "unknown option" in text, "setup --bogus: " + text)
+    check(code == 2 and "unknown option" in text and "--undo" in text, "setup --bogus: " + text)
     m.device(b"raspberrypi,4-model-b\0")
     code, text = setup()
     check(code == 1 and "Not a Pomera DM250" in text, "setup, not a DM250: " + text)
@@ -662,451 +693,27 @@ def test_setup(m):
     m.device(POMERA_DT)
     code, text = setup()
     check(code == 1 and "needs root" in text and "Wi-Fi" not in text, "setup, DM250 without root: " + text)
-    # (Fake) root, both answered no: instructions precede the questions, nothing run.
-    code, text = setup(uid="0", probe="echo vfat", tty="yes", stdin="n\n3\n")
-    check(code == 0 and "Pomera-specific additional settings were not changed." in text, "setup n 3: " + text)
-    i_notes, i_ask = text.find("Notes:"), text.find("Set up Wi-Fi freeze workarounds?\nIf yes: disable power saving and enable automatic restart on a freeze; SD rewriting is confirmed separately\nIf no: keep existing settings\nAnswer: [Y/n]")
-    check(0 <= i_notes < i_ask and "pomera_dma_pio.sh restore" in text and "fdtp-pomera-setup --undo" in text
-          and "asked once more" in text and "sudo make install" not in text, "setup: Wi-Fi notes: " + text)
+    # Not pomera-kernel: the notice, nothing asked or changed.
+    for lang, want, unchanged in ((None, LEGACY_EN, "Pomera-specific additional settings were not changed."),
+                                  ("ja_JP.UTF-8", LEGACY_JA, "Pomera 固有の追加設定は変更しませんでした。")):
+        code, text = setup(uid="0", probe="echo vfat", tty="yes", stdin="", lang=lang)
+        check(code == 0 and want in text and unchanged in text and "[1/2/3]" not in text and "Answer: [" not in text and "入力: [" not in text,
+              "setup, other kernel: " + text)
+    # pomera-kernel, both answered so that nothing changes: instructions precede the questions, nothing run.
+    code, text = setup(uid="0", probe="echo vfat", tty="yes", stdin="y\n3\n", own="yes")
+    check(code == 0 and "Pomera-specific additional settings were not changed." in text, "setup y 3: " + text)
+    check("Enable Wi-Fi power saving?" in text and "PIO" not in text and "nftables" not in text and "24 MiB" not in text,
+          "setup: an old question: " + text)
     check(0 <= text.find("To stop either setting:") < text.find("How should Linux use the Pomera internal documents (1 read only, default on Enter / 2 edit and save too / 3 remove automatic access at boot)? [1/2/3]") and "unpersist" in text,
           "setup: internal undo instructions not before choice")
     # libheif missing: asked after the internal memory; n keeps it out.
-    code, text = setup(uid="0", probe="echo vfat", tty="yes", stdin="n\n3\nn\nn\n", heif="no")
+    code, text = setup(uid="0", probe="echo vfat", tty="yes", stdin="y\n3\nn\n", heif="no", own="yes")
     check(code == 0 and 0 <= text.find("How should Linux use the Pomera internal documents (1 read only, default on Enter / 2 edit and save too / 3 remove automatic access at boot)? [1/2/3]") < text.find("Install libheif to open HEIC photos?\nIf yes: install through apt\nIf no: skip installation; HEIC cannot be opened\nAnswer: [Y/n]")
           and "apt-ran" not in text and "sudo apt install libheif1 libheif-plugin-libde265" in text, "setup heif n: " + text)
     code, text = setup(uid="0", probe="echo vfat", tty="no", heif="no")
     check("apt-ran install -y libheif1 libheif-plugin-libde265" in text, "setup heif default yes: " + text)
-    code, text = setup(uid="0", probe="echo vfat", tty="yes", stdin="n\n3\n", lang="ja_JP.UTF-8")
-    check(code == 0 and "Pomera 固有の追加設定は変更しませんでした。" in text and "書き換える直前にもう一度聞きます" in text, "setup ja: " + text)
-    # The backup directory: beside the scripts here, /var/lib/fdtp under /usr.
-    code, text = run(["sh", os.path.join(POMERA, "pomera_dma_pio.sh"), "backup-dir"], env=base_env())
-    check(code == 0 and text.strip() in (POMERA, os.path.realpath(POMERA)), "backup-dir: " + text)
-    code, text = run(["sh", os.path.join(POMERA, "pomera_dma_pio.sh"), "backup-dir"], env=base_env(FDTP_POMERA_BACKUP_DIR="/x/y"))
-    check(code == 0 and text.strip() == "/x/y", "backup-dir with FDTP_POMERA_BACKUP_DIR: " + text)
-    m.device()
-
-
-def test_pdcharge_questions(m):
-    """Exercise the shared question with a read-only fake hardware probe."""
-    print("== PD charging question (fake probe)")
-    fake = os.path.join(m.root, "charge-questions")
-    os.makedirs(fake, exist_ok=True)
-    with open(os.path.join(fake, "pomera_pdcharge.sh"), "w") as f:
-        f.write('#!/bin/sh\n[ "$1" = probe ] || exit 9\nexit "$FAKE_CHARGE_PROBE"\n')
-    m.device(POMERA_DT)
-    for answer in ("y", "n"):
-        code, text, mk = m.configure("--lang=en", uid="0", probe="echo vfat", pdcharge_probe="exit 0",
-                                     tty="yes", stdin="n\n1\n" + answer + "\n")
-        expected = "yes" if answer == "y" else "no"
-        check(code == 0 and mk and mk.get("POMERA_PDCHARGE") == expected,
-              "configure PD answer %s: %s %s" % (answer, mk, text))
-        check(0 <= text.find("How should Linux use the Pomera internal documents (1 read only, default on Enter / 2 edit and save too / 3 remove automatic access at boot)? [1/2/3]") < text.find("Enable FDTP PD hub charging"),
-              "configure PD question was not after internal memory: " + text)
-    code, text, mk = m.configure("--yes", pdcharge_probe="exit 0")
-    check(code == 0 and mk and mk.get("POMERA_PDCHARGE") == "yes", "configure PD default: %s %s" % (mk, text))
-    code, text, mk = m.configure("--yes", pdcharge_probe="exit 1")
-    check(code == 0 and mk and mk.get("POMERA_PDCHARGE") == "keep", "configure PD skipped: %s %s" % (mk, text))
-    code, text, mk = m.configure("--yes", "--no-pomera", pdcharge_probe="echo probe-should-not-run; exit 0")
-    check(code == 0 and mk and mk.get("POMERA_PDCHARGE") == "keep" and "probe-should-not-run" not in text,
-          "configure --no-pomera probed PD: %s %s" % (mk, text))
-    source = os.path.join(POMERA, "pomera_questions.sh")
-    body = '. "$QUESTION_SOURCE"; msg_init; tty_init "$TEST_YES"; ask_pdcharge; echo "RESULT=$PDCHARGE"'
-    for shell in SHELLS:
-        for probe, tty, yes, answers, expected in (
-                ("0", "no", "1", "", "yes"),
-                ("0", "yes", "0", "n\n", "no"),
-                ("0", "yes", "0", "wrong\ny\n", "yes"),
-                ("1", "yes", "0", "y\n", "keep")):
-            env = base_env(QUESTION_SOURCE=source, PDIR=fake, UID_NOW="0", DT=m.dt,
-                           FDTP_CONFIGURE_TTY=tty, FAKE_CHARGE_PROBE=probe, TEST_YES=yes)
-            code, text = run([shell, "-c", body], env=env, stdin=answers)
-            check(code == 0 and "RESULT=" + expected in text,
-                  "%s PD question probe=%s answer=%r: %s" % (shell, probe, answers, text))
-            if expected == "yes":
-                check("pomera_pdcharge.sh remove" in text and re.search(r"2\.0 ?A", text),
-                      "PD question did not explain current and undo: " + text)
-            if answers.startswith("wrong"):
-                check("Please answer y or n." in text, "PD invalid input was accepted: " + text)
-        env = base_env(QUESTION_SOURCE=source, PDIR=fake, UID_NOW="0", DT=m.dt,
-                       FDTP_CONFIGURE_TTY="no", FAKE_CHARGE_PROBE="0", TEST_YES="1", POMERA_PDCHARGE_DEFAULT="n")
-        code, text = run([shell, "-c", body], env=env)
-        check(code == 0 and "RESULT=no" in text and "[y/N]" in text,
-              "%s PD configured default no: %s" % (shell, text))
-    m.device()
-
-
-def test_pdcharge_setup(m):
-    print("== PD charging setup status and undo (fake helpers)")
-    fake = os.path.join(m.root, "charge-setup")
-    os.makedirs(fake, exist_ok=True)
-    shutil.copy(os.path.join(POMERA, "pomera_questions.sh"), fake)
-    log = os.path.join(m.root, "charge-setup-log")
-    helpers = {
-        "pomera_stability.sh": 'exit 1\n',
-        "pomera_mount_internal.sh": 'exit 1\n',
-        "pomera_dma_pio.sh": 'case "$1" in state) echo original ;; backup-dir) echo /fake ;; *) exit 8 ;; esac\n',
-        "pomera_pdcharge.sh": 'echo "$*" >> "$FAKE_CHARGE_LOG"\ncase "$1" in status) [ "$FAKE_CHARGE_SET" = yes ] ;; probe) exit 0 ;; remove) exit 0 ;; *) exit 8 ;; esac\n',
-    }
-    for name, body in helpers.items():
-        with open(os.path.join(fake, name), "w") as f:
-            f.write("#!/bin/sh\n" + body)
-    m.device(POMERA_DT)
-    env = base_env(FDTP_POMERA_DIR=fake, FDTP_CONFIGURE_DT=m.dt, FDTP_CONFIGURE_UID="0",
-                   FDTP_CONFIGURE_TTY="no", FAKE_CHARGE_LOG=log, FAKE_CHARGE_SET="yes")
-    setup = os.path.join(POMERA, "pomera_setup.sh")
-    code, text = run(["sh", setup, "--status"], env=env)
-    check(code == 0 and "Additional PD hub charging program: configured (charge LED availability not checked)" in text, "setup did not report PD service: " + text)
-    code, text = run(["sh", setup, "--undo", "--yes"], env=env)
-    calls = open(log).read().splitlines()
-    check(code == 0 and calls.count("remove") == 1, "setup did not undo PD service: %s %s" % (calls, text))
-    os.remove(log)
-    env["FAKE_CHARGE_SET"] = "no"
-    code, text = run(["sh", setup, "--status"], env=env)
-    check(code == 1, "setup status found absent PD service: " + text)
-    code, text = run(["sh", setup, "--undo", "--yes"], env=env)
-    calls = open(log).read().splitlines()
-    check(code == 0 and "remove" not in calls, "setup removed absent PD service: %s %s" % (calls, text))
-    m.device()
-
-
-def test_pdcharge_safety(m):
-    """Unsupported hosts never touch services, I2C or GPIO; IDs are read first."""
-    print("== PD charging hardware safety")
-    script = os.path.join(POMERA, "pomera_pdcharge.sh")
-    sysfs = os.path.join(m.root, "charge-sys")
-    os.makedirs(sysfs, exist_ok=True)
-    log = os.path.join(m.root, "charge-systemctl")
-    fakebin = os.path.join(m.root, "charge-bin")
-    os.makedirs(fakebin, exist_ok=True)
-    with open(os.path.join(fakebin, "systemctl"), "w") as f:
-        f.write('#!/bin/sh\necho "$*" >> "$FAKE_SYSTEMCTL_LOG"\nexit 0\n')
-    os.chmod(os.path.join(fakebin, "systemctl"), 0o755)
-    env = base_env(FDTP_CONFIGURE_DT=m.dt, FDTP_PDCHARGE_SYSFS=sysfs,
-                   FAKE_SYSTEMCTL_LOG=log, PATH=fakebin + os.pathsep + os.environ.get("PATH", ""))
-    for device in (b"raspberrypi,4-model-b\0", POMERA_DT):
-        m.device(device)
-        for command in ("probe", "install", "remove", "status"):
-            code, text = run(["sh", script, command], env=env)
-            check(code == 1,
-                  "unsafe PD %s exit %s: %s" % (command, code, text))
-            check(not os.path.exists(log), "unsafe PD %s called systemctl" % command)
-    # Load the module without executing main. A supported DT and driver still
-    # require the RK818 identity before any charger or GPIO writes.
-    spec = importlib.util.spec_from_file_location("test_pdcharge", os.path.join(POMERA, "pdcharge.py"))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    os.makedirs(os.path.join(sysfs, "bus", "platform", "drivers", "rk818-charger"), exist_ok=True)
-    with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(mod, "SYSFS", sysfs):
-        for device, sysroot in ((b"raspberrypi,4-model-b\0", sysfs),
-                                (POMERA_DT, os.path.join(m.root, "missing-driver"))):
-            m.device(device)
-            with mock.patch.object(mod, "SYSFS", sysroot), mock.patch.object(mod.os, "open") as opened:
-                try:
-                    mod.open_checked()
-                    check(False, "PD accepted unsupported hardware before I2C")
-                except mod.UnsafeHardware:
-                    pass
-                check(not opened.called, "PD opened I2C before DT/driver safety passed")
-        m.device(POMERA_DT)
-        for id17, id18, read_error, safe in ((0x81, 0x81, False, True),
-                                            (0x81, 0x8F, False, True),
-                                            (0x00, 0x81, False, False),
-                                            (0x81, 0x90, False, False),
-                                            (0x81, 0x81, True, False)):
-            transfers = []
-
-            def ioctl(fd, request, arg):
-                if request == mod.I2C_SMBUS:
-                    transfers.append((arg.read_write, arg.command))
-                    if read_error:
-                        raise OSError("fake I2C read failed")
-                    arg.data.contents.byte = {0x17: id17, 0x18: id18}.get(arg.command, 0)
-                return 0
-
-            with mock.patch.object(mod.os, "open", return_value=123), \
-                    mock.patch.object(mod.os, "close"), \
-                    mock.patch.object(mod.fcntl, "ioctl", side_effect=ioctl):
-                try:
-                    pmic = mod.open_checked()
-                    got_safe = True
-                except mod.UnsafeHardware:
-                    got_safe = False
-                check(got_safe == safe, "PD identity %02x/%02x read_error=%s" % (id17, id18, read_error))
-                check(transfers and all(rw == mod.I2C_SMBUS_READ for rw, reg in transfers),
-                      "PD identity check wrote an I2C register: %s" % transfers)
-                check(all(reg in (0x17, 0x18) for rw, reg in transfers[:2])
-                      and (safe or all(reg != mod.REG for rw, reg in transfers)),
-                      "PD check accessed charger register before identity: %s" % transfers)
-        with mock.patch.object(mod, "open_checked", side_effect=mod.UnsafeHardware("fake unsafe")), \
-                mock.patch.object(mod, "Leds") as leds, \
-                mock.patch.object(sys, "argv", ["pdcharge.py"]), contextlib.redirect_stdout(io.StringIO()):
-            result = mod.main()
-            check(result in (None, 0), "unsafe normal PD daemon did not exit successfully")
-            check(not leds.called, "unsafe PD daemon initialized GPIO")
-    # Python's entry point also distinguishes an unsafe probe from a quiet
-    # successful daemon skip, on an unsupported DT (no /dev access needed).
-    m.device(b"raspberrypi,4-model-b\0")
-    for args, expected in (([], 0), (["--probe"], 1)):
-        code, text = run([sys.executable, "-B", os.path.join(POMERA, "pdcharge.py")] + args, env=env)
-        check(code == expected and len(text.strip().splitlines()) == 1,
-              "unsafe Python PD %s: %s %s" % (args, code, text))
-    m.device()
-
-
-def test_pdcharge_loop(m):
-    """One daemon iteration plus SIGTERM, with a fake PMIC and no GPIO module."""
-    print("== PD charging current and shutdown (fake PMIC)")
-    spec = importlib.util.spec_from_file_location("loop_pdcharge", os.path.join(POMERA, "pdcharge.py"))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-
-    class Pmic:
-        def __init__(self, value):
-            self.value, self.writes, self.closed = value, [], False
-
-        def read(self):
-            return self.value
-
-        def write(self, value):
-            self.value = value
-            self.writes.append(value)
-
-        def close(self):
-            self.closed = True
-
-    # 0xF0 also checks that the unrelated upper nibble survives both writes.
-    # An initial 2 A limit belongs to somebody else and must not be reset.
-    for initial, online, external, want in ((0xF0, True, None, [0xF7, 0xF0]),
-                                             (0xF7, True, None, []),
-                                             (0xFB, True, None, []),
-                                             (0xF0, False, None, []),
-                                             (0xF0, True, 0xFB, [0xF7])):
-        pmic = Pmic(initial)
-        handlers = {}
-
-        def stop_after_one(interval):
-            if external is not None:
-                pmic.value = external
-            handlers[mod.signal.SIGTERM]()
-
-        with mock.patch.object(mod, "open_checked", return_value=pmic), \
-                mock.patch.object(mod, "usb_online", return_value=online), \
-                mock.patch.object(mod.signal, "signal", side_effect=lambda sig, fn: handlers.update({sig: fn})), \
-                mock.patch.object(mod.time, "sleep", side_effect=stop_after_one), \
-                mock.patch.dict(sys.modules, {"gpiod": None}), \
-                mock.patch.object(sys, "argv", ["pdcharge.py"]), contextlib.redirect_stdout(io.StringIO()) as output:
-            result = mod.main()
-        check(result in (None, 0) and pmic.closed and pmic.writes == want,
-              "PD loop initial=%02x online=%s external=%s writes=%s expected=%s" %
-              (initial, online, external, pmic.writes, want))
-        check("LEDs disabled" in output.getvalue() or "LED は使いません" in output.getvalue(),
-              "PD charging did not continue without gpiod: " + output.getvalue())
-
-
-def test_cve_questions(m):
-    print("== CVE mitigation question (fake probe)")
-    m.device(POMERA_DT)
-    for answer, expected in (("y", "yes"), ("n", "no")):
-        code, text, mk = m.configure("--lang=en", uid="0", probe="echo vfat", pdcharge_probe="exit 0",
-                                     cve_probe="exit 0", tty="yes", stdin="n\n1\nn\n" + answer + "\n")
-        check(code == 0 and mk and mk.get("POMERA_CVE") == expected,
-              "configure CVE answer %s: %s %s" % (answer, mk, text))
-        check(0 <= text.find("Enable FDTP PD hub charging") < text.find("Enable the network vulnerability CVE-2026-98432 mitigation?\nIf yes: block affected data\nIf no: remove earlier mitigation too\nAnswer:"),
-              "CVE question was not fourth: " + text)
-    for args, probe, expected in ((["--yes"], "exit 0", "yes"), (["--yes"], "exit 1", "keep"),
-                                  (["--yes", "--no-pomera"], "echo unexpected-cve-probe; exit 0", "keep")):
-        code, text, mk = m.configure(*args, cve_probe=probe)
-        check(code == 0 and mk and mk.get("POMERA_CVE") == expected and "unexpected-cve-probe" not in text,
-              "configure CVE default/skip: %s %s" % (mk, text))
-    body = '. "$QUESTION_SOURCE"; msg_init; tty_init "$TEST_YES"; ask_cve; echo "RESULT=$CVE"'
-    for shell in SHELLS:
-        for lang in ("en", "ja"):
-            for probe, tty, yes, answers, default, expected in (
-                    ("exit 0", "no", "1", "", "y", "yes"),
-                    ("exit 0", "yes", "0", "n\n", "y", "no"),
-                    ("exit 0", "yes", "0", "wrong\ny\n", "y", "yes"),
-                    ("exit 1", "yes", "0", "y\n", "y", "keep"),
-                    ("exit 0", "no", "1", "", "n", "no")):
-                env = base_env(QUESTION_SOURCE=os.path.join(POMERA, "pomera_questions.sh"), PDIR=POMERA,
-                               FDTP_CONFIGURE_CVE_PROBE=probe, FDTP_CONFIGURE_TTY=tty, TEST_YES=yes,
-                               POMERA_CVE_DEFAULT=default, FDTP_MSG_LANG=lang)
-                code, text = run([shell, "-c", body], env=env, stdin=answers)
-                check(code == 0 and "RESULT=" + expected in text, "%s CVE question: %s" % (shell, text))
-                if expected != "keep":
-                    question = "通信の脆弱性 CVE-2026-98432 への対策を有効にしますか" if lang == "ja" else "Enable the network vulnerability CVE-2026-98432 mitigation?\nIf yes: block affected data\nIf no: remove earlier mitigation too\nAnswer:"
-                    check(0 <= text.find("pomera_cve_2026_98432.sh remove") < text.find(question)
-                          and all(s in text for s in ("RTP-MIDI", "mDNS", "LocalSend", "ssh", "nftables", "6.18.56", "apt upgrade")),
-                          "CVE explanation/undo missing: " + text)
-    m.device()
-
-
-def test_cve_setup(m):
-    print("== CVE setup status, undo and answers (fake helpers)")
-    fake = os.path.join(m.root, "cve-setup")
-    os.makedirs(fake, exist_ok=True)
-    shutil.copy(os.path.join(POMERA, "pomera_questions.sh"), fake)
-    log = os.path.join(fake, "calls")
-    helpers = {
-        "pomera_stability.sh": "exit 1\n",
-        "pomera_mount_internal.sh": "exit 1\n",
-        "pomera_dma_pio.sh": 'case "$1" in state) echo original ;; backup-dir) echo /fake ;; *) exit 8 ;; esac\n',
-        "pomera_pdcharge.sh": "exit 1\n",
-        "pomera_cve_2026_98432.sh": 'echo "cve $*" >> "$CVE_LOG"\ncase "$1" in status) [ "$FAKE_CVE_SET" = yes ] ;; probe) exit "$CVE_PROBE" ;; install|remove) exit 0 ;; *) exit 8 ;; esac\n',
-        "install_pomera.sh": 'echo "answers $POMERA_CVE" >> "$CVE_LOG"\n',
-    }
-    for name, body in helpers.items():
-        with open(os.path.join(fake, name), "w") as f:
-            f.write("#!/bin/sh\n" + body)
-    m.device(POMERA_DT)
-    env = base_env(FDTP_POMERA_DIR=fake, FDTP_CONFIGURE_DT=m.dt, FDTP_CONFIGURE_UID="0",
-                   FDTP_CONFIGURE_TTY="yes", FDTP_CONFIGURE_HEIF="yes", CVE_LOG=log, FAKE_CVE_SET="yes", CVE_PROBE="0")
-    setup = os.path.join(POMERA, "pomera_setup.sh")
-    for present in ("yes", "no"):
-        env["FAKE_CVE_SET"] = present
-        code, text = run(["sh", setup, "--status"], env=env)
-        check(code == (0 if present == "yes" else 1) and (present == "no" or "CVE-2026-98432" in text),
-              "setup CVE status: " + text)
-        open(log, "w").close()
-        code, text = run(["sh", setup, "--undo", "--yes"], env=env)
-        calls = open(log).read().splitlines()
-        check(code == 0 and calls.count("cve remove") == (1 if present == "yes" else 0),
-              "setup CVE undo: %s %s" % (calls, text))
-    for answer, expected in (("y", "yes"), ("n", "no")):
-        code, text = run(["sh", setup], env=env, stdin="n\n" + answer + "\n")
-        check(code == 0 and "answers " + expected in open(log).read(), "setup CVE answer: " + text)
-    env["CVE_PROBE"] = "1"
-    code, text = run(["sh", setup], env=env, stdin="n\n")
-    check(code == 0 and "Pomera-specific additional settings were not changed." in text, "setup skipped CVE: " + text)
-    # Exercise install_pomera itself in isolation, without real services.
-    shutil.copy(os.path.join(POMERA, "install_pomera.sh"), fake)
-    for value, call in (("yes", "install"), ("no", "remove"), ("keep", None)):
-        open(log, "w").close()
-        env.update(POMERA_CVE=value, POMERA_STABILITY="no", POMERA_INTERNAL="keep")
-        # install_pomera uses the real uid; fake it through PATH for this isolated test.
-        with open(os.path.join(fake, "id"), "w") as f:
-            f.write("#!/bin/sh\necho 0\n")
-        os.chmod(os.path.join(fake, "id"), 0o755)
-        env["PATH"] = fake + os.pathsep + os.environ.get("PATH", "")
-        code, text = run(["sh", os.path.join(fake, "install_pomera.sh")], env=env)
-        check(code == 0 and open(log).read() == ("cve " + call + "\n" if call else ""),
-              "install_pomera CVE %s: %s" % (value, text))
-    m.device()
-
-
-def test_cve_kernel(m):
-    print("== CVE kernel version table")
-    script = os.path.join(POMERA, "pomera_cve_2026_98432.sh")
-    m.device(POMERA_DT)
-    cases = [("6.18.41-g653d8276acb7", True), ("6.12.113+deb13-arm64", False),
-             ("6.12.107", True), ("7.3.1", False), ("4.3", False), ("4.4", True),
-             ("6.9.1", True), ("8.0.0", False), ("bad", False), ("6.18.bad", False)]
-    for series, patch in (("5.10", 272), ("5.15", 223), ("6.1", 190), ("6.6", 159),
-                          ("6.12", 113), ("6.18", 56), ("7.2", 10)):
-        cases += [(series + "." + str(patch - 1), True), (series + "." + str(patch), False),
-                  (series + "." + str(patch + 1), False)]
-    for shell in SHELLS:
-        for kernel, affected in cases:
-            code, text = run([shell, script, "probe"], env=base_env(FDTP_CONFIGURE_DT=m.dt, FDTP_CVE_UNAME_R=kernel))
-            check(code == (0 if affected else 1) and (affected or len(text.strip().splitlines()) == 1),
-                  "%s CVE kernel %s: %s %s" % (shell, kernel, code, text))
-    m.device(b"raspberrypi,4-model-b\0")
-    code, text = run(["sh", script, "probe"], env=base_env(FDTP_CONFIGURE_DT=m.dt, FDTP_CVE_UNAME_R="6.18.41"))
-    check(code == 1 and "not a Pomera DM250" in text, "CVE probe accepted another machine: " + text)
-    m.device()
-
-
-def test_cve_rules(m):
-    print("== CVE install/remove/status (fake nft, systemctl and apt)")
-    script = os.path.join(POMERA, "pomera_cve_2026_98432.sh")
-    include = 'include "/etc/nftables.d/fdtp-cve-2026-98432.nft"'
-    user = '#!/usr/sbin/nft -f\n# user rules\ntable inet user { }\n'
-    marker = '# pomera_cve_2026_98432: written by pomera_cve_2026_98432.sh (see the script for why)\n'
-    m.device(POMERA_DT)
-    for shell in SHELLS:
-        for kind, enabled in (("user", "no"), ("user", "yes"), ("marker", "yes"),
-                              ("shebang-marker", "no"), ("marker-no-orig", "no"), ("absent", "no")):
-            with tempfile.TemporaryDirectory(dir=m.root) as root:
-                etc = os.path.join(root, "etc")
-                os.makedirs(etc)
-                conf = os.path.join(etc, "nftables.conf")
-                rule = os.path.join(etc, "nftables.d", "fdtp-cve-2026-98432.nft")
-                flag = os.path.join(root, "var", "lib", "fdtp", "cve-2026-98432-enabled")
-                original = user if kind == "user" else ("#!/usr/sbin/nft -f\n" if kind == "shebang-marker" else "") + marker + "table ip pomera_cve { }\n"
-                if kind != "absent":
-                    with open(conf, "w") as f:
-                        f.write(original)
-                if kind in ("marker", "shebang-marker"):
-                    with open(conf + ".orig", "w") as f:
-                        f.write(user)
-                log = os.path.join(root, "calls")
-                nft = os.path.join(root, "nft")
-                ctl = os.path.join(root, "systemctl")
-                apt = os.path.join(root, "apt")
-                bodies = {
-                    nft: 'echo "nft $*" >> "$CVE_LOG"\n[ "$1" != -c ] || exit "${CVE_CHECK:-0}"\n',
-                    ctl: 'echo "ctl $*" >> "$CVE_LOG"\ncase "$1" in is-enabled) [ -f "$CVE_ENABLED" ] ;; enable) touch "$CVE_ENABLED" ;; disable) rm -f "$CVE_ENABLED" ;; esac\n',
-                    apt: 'echo "apt $*" >> "$CVE_LOG"\ncp "$CVE_NFT_SOURCE" "$FDTP_CVE_NFT"\ntouch "$CVE_ENABLED"\n',
-                }
-                for path, body in bodies.items():
-                    with open(path, "w") as f:
-                        f.write("#!/bin/sh\n" + body)
-                    os.chmod(path, 0o755)
-                # Start without nft once, so apt must supply the fake command.
-                source = nft + "-source"
-                shutil.copy(nft, source)
-                os.remove(nft)
-                env = base_env(FDTP_CVE_ROOT=root, FDTP_CVE_NFT=nft, FDTP_CVE_SYSTEMCTL=ctl,
-                               FDTP_CONFIGURE_APT=apt, FDTP_CONFIGURE_DT=m.dt, FDTP_CONFIGURE_UID="0",
-                               FDTP_CVE_UNAME_R="6.18.41-g653d8276acb7", CVE_LOG=log,
-                               CVE_ENABLED=os.path.join(root, "enabled"), CVE_NFT_SOURCE=source)
-                if enabled == "yes":
-                    open(env["CVE_ENABLED"], "w").close()
-                for attempt in range(2):
-                    code, text = run([shell, script, "install"], env=env)
-                    check(code == 0, "%s CVE install %s: %s" % (shell, kind, text))
-                contents = open(conf).read()
-                check(contents.splitlines().count(include) == 1, "CVE duplicate include: " + contents)
-                if kind in ("user", "marker", "shebang-marker"):
-                    check(contents.startswith(user), "CVE lost user rules: " + contents)
-                if kind != "absent":
-                    check(open(conf + ".bak-fdtp-cve").read() == original, "CVE backup changed")
-                rules = open(rule).read()
-                check(rules.startswith("table ip pomera_cve\ndelete table ip pomera_cve\n")
-                      and "type filter hook prerouting priority raw; policy accept;" in rules
-                      and "ip protocol tcp ip hdrlength != 5 counter drop" in rules
-                      and "flush ruleset" not in rules, "CVE rule: " + rules)
-                calls = open(log).read().splitlines()
-                check(calls.count("apt install -y nftables") == 1
-                      and calls.index("nft -c -f " + conf) < calls.index("ctl enable nftables.service")
-                      and calls.count("nft list table ip pomera_cve") == 2, "CVE install calls: %s" % calls)
-                check(os.path.exists(flag) == (enabled == "no"), "CVE enable ownership wrong")
-                env["CVE_CHECK"] = "1"
-                before = len(calls)
-                code, text = run([shell, script, "install"], env=env)
-                failed_calls = open(log).read().splitlines()[before:]
-                check(code != 0 and "nft -c -f " + conf in failed_calls
-                      and not any(c.startswith(("ctl enable", "ctl restart", "nft list")) for c in failed_calls),
-                      "CVE applied after failed syntax check: %s %s" % (failed_calls, text))
-                del env["CVE_CHECK"]
-                # status/remove must work even with another DT and a fixed kernel.
-                env.update(FDTP_CONFIGURE_DT=os.path.join(root, "no-dt"), FDTP_CVE_UNAME_R="7.3.1",
-                           FDTP_CONFIGURE_UID="1000")
-                code, text = run([shell, script, "status"], env=env)
-                check(code == 0 and "IP options" in text, "CVE status: " + text)
-                code, text = run([shell, script, "remove"], env=env)
-                check(code == 1 and os.path.exists(rule), "CVE remove did not require root")
-                env["FDTP_CONFIGURE_UID"] = "0"
-                code, text = run([shell, script, "remove"], env=env)
-                check(code == 0 and not os.path.exists(rule) and include not in open(conf).read(), "CVE remove: " + text)
-                if kind in ("user", "marker", "shebang-marker"):
-                    check(open(conf).read().startswith(user), "CVE remove lost user rules")
-                calls = open(log).read().splitlines()
-                check(calls.count("ctl disable nftables.service") == (1 if enabled == "no" else 0)
-                      and calls.count("ctl restart nftables.service") == (2 if enabled == "no" else 3)
-                      and "nft delete table ip pomera_cve" in calls and not os.path.exists(flag),
-                      "CVE remove service calls: %s" % calls)
-                code, text = run([shell, script, "status"], env=env)
-                check(code == 1 and "not installed" in text, "CVE status after remove: " + text)
+    code, text = setup(uid="0", probe="echo vfat", tty="yes", stdin="y\n3\n", lang="ja_JP.UTF-8", own="yes")
+    check(code == 0 and "Pomera 固有の追加設定は変更しませんでした。" in text and "Wi-Fi の省電力をオンにしますか？" in text, "setup ja: " + text)
     m.device()
 
 
@@ -1123,44 +730,36 @@ def test_own_kernel(m):
                     with open(adj, "w") as f:
                         f.write("0.0 0 0.0\n0\n" + value + "\n")
                 code, text, mk = m.configure("--yes", "--lang=" + lang, shell=shell, ownkernel="yes",
-                                             adjtime=adj, lang=lang, uid="0", probe="echo vfat",
-                                             pdcharge_probe="echo UNEXPECTED-PD; exit 0",
-                                             cve_probe="echo UNEXPECTED-CVE; exit 0")
+                                             adjtime=adj, lang=lang, uid="0", probe="echo vfat")
                 check(code == 0 and all(mk.get(k) == v for k, v in {
-                    "POMERA_STABILITY": "no", "POMERA_PDCHARGE": "keep", "POMERA_CVE": "keep",
-                    "POMERA_WIFI_PS": "on", "POMERA_CLEAN_OLD": "keep", "POMERA_RTC": rtc,
-                    "POMERA_INTERNAL": "ro"}.items()), "own configure: %s %s" % (mk, text))
+                    "POMERA_WIFI_PS": "on", "POMERA_RTC": rtc, "POMERA_INTERNAL": "ro"}.items())
+                      and not any(k in mk for k in ("POMERA_STABILITY", "POMERA_PDCHARGE", "POMERA_CVE", "POMERA_CLEAN_OLD")),
+                      "own configure: %s %s" % (mk, text))
                 question = "時刻のずれを直すため、内蔵時計を UTC として読み取る設定に変えますか？\nはいの場合：変更\nいいえの場合：現在の設定を残す\n入力:" if lang == "ja" else "Read the hardware clock as UTC to correct the time shift?\nIf yes: change\nIf no: keep the current setting\nAnswer:"
-                check((question in text) == (rtc == "yes") and "UNEXPECTED" not in text
-                      and "Set up Wi-Fi freeze workarounds?\nIf yes: disable power saving and enable automatic restart on a freeze; SD rewriting is confirmed separately\nIf no: keep existing settings\nAnswer:" not in text and "Wi-Fi が固まる不具合への対策を設定しますか？\nはいの場合：省電力オフ・停止時の自動再起動を設定、SD の書き換えは別途確認\nいいえの場合：既存設定を変更しない\n入力:" not in text,
-                      "own configure skipped questions: " + text)
+                check((question in text) == (rtc == "yes") and LEGACY_EN not in text and LEGACY_JA not in text,
+                      "own configure questions: " + text)
             # Default remains a release-time choice.
             code, text, mk = m.configure("--yes", ownkernel="yes", wifi_default="n")
             check(code == 0 and mk.get("POMERA_WIFI_PS") == "off", "wifi default n: " + text)
-    # Author kernel also asks RTC, after the unchanged four questions.
+    # Another kernel: the clock is not asked either.
     with open(adj, "w") as f:
         f.write("0\n0\nLOCAL\n")
-    code, text, mk = m.configure("--lang=en", uid="0", probe="echo vfat", pdcharge_probe="exit 0",
-                                 cve_probe="exit 0", tty="yes", adjtime=adj, stdin="n\n1\nn\nn\nn\n")
-    check(code == 0 and mk.get("POMERA_RTC") == "keep"
-          and text.find("Enable the network vulnerability CVE-2026-98432 mitigation?\nIf yes: block affected data\nIf no: remove earlier mitigation too\nAnswer:") < text.find("Read the hardware clock as UTC to correct the time shift?\nIf yes: change\nIf no: keep the current setting\nAnswer:"),
-          "author RTC question: " + text)
+    code, text, mk = m.configure("--lang=en", uid="0", probe="echo vfat", tty="yes", adjtime=adj, stdin="")
+    check(code == 0 and mk.get("POMERA_RTC") == "keep" and "Read the hardware clock as UTC" not in text and LEGACY_EN in text,
+          "other kernel RTC: " + text)
     m.device()
 
 
 def test_own_setup_install(m):
-    print("== own setup leftovers and install (fake helpers and commands)")
+    print("== own setup and install (fake helpers and commands)")
     fake = os.path.join(m.root, "own-setup")
     os.makedirs(fake, exist_ok=True)
     for name in ("pomera_questions.sh", "install_pomera.sh"):
         shutil.copy(os.path.join(POMERA, name), fake)
     log = os.path.join(fake, "calls")
     helpers = {
-        "pomera_kernel_apt.sh": '[ "$1" = status ]\n',
-        "pomera_stability.sh": 'case "$1" in present) printf "%s\\n" /etc/NetworkManager/conf.d/90-pomera-wifi-powersave.conf; if [ "$LEFT" = yes ]; then printf "%s\\n" /etc/udev/rules.d/92-pomera-dma.rules /etc/systemd/system.conf.d/90-pomera-watchdog.conf; fi ;; *) echo "stability $*" >> "$OWN_LOG" ;; esac\n',
-        "pomera_pdcharge.sh": 'case "$1" in status) [ "$LEFT" = yes ] ;; *) echo "pd $*" >> "$OWN_LOG" ;; esac\n',
-        "pomera_cve_2026_98432.sh": 'case "$1" in status) [ "$LEFT" = yes ] ;; *) echo "cve $*" >> "$OWN_LOG" ;; esac\n',
-        "pomera_dma_pio.sh": 'case "$1" in state) echo wifi-pio ;; *) echo "UNEXPECTED pio $*" >> "$OWN_LOG"; exit 8 ;; esac\n',
+        "pomera_kernel_apt.sh": 'case "$1" in status) exit 0 ;; *) echo "kapt $*" >> "$OWN_LOG" ;; esac\n',
+        "pomera_wifi_ps.sh": 'case "$1" in status) [ "$PS" = yes ] && echo /etc/NetworkManager/conf.d/90-pomera-wifi-powersave.conf ;; *) echo "ps $*" >> "$OWN_LOG" ;; esac\n',
         "pomera_mount_internal.sh": 'case "$1" in fstype|persisted) exit 1 ;; *) echo "UNEXPECTED mount $*" >> "$OWN_LOG"; exit 8 ;; esac\n',
         "id": 'echo 0\n',
         "timedatectl": 'echo "rtc $*" >> "$OWN_LOG"\n',
@@ -1172,52 +771,43 @@ def test_own_setup_install(m):
     adj = os.path.join(fake, "adjtime")
     with open(adj, "w") as f:
         f.write("0\n0\nLOCAL\n")
+    legacy = os.path.join(fake, "legacy")
+    for f in ("etc/systemd/system/pdcharge.service", "etc/udev/rules.d/92-pomera-dma.rules"):
+        os.makedirs(os.path.dirname(os.path.join(legacy, f)), exist_ok=True)
+        open(os.path.join(legacy, f), "w").close()
     env = base_env(FDTP_POMERA_DIR=fake, FDTP_CONFIGURE_DT=m.dt, FDTP_CONFIGURE_UID="0",
                    FDTP_CONFIGURE_OWNKERNEL="yes", FDTP_CONFIGURE_ADJTIME=adj,
                    FDTP_CONFIGURE_TTY="yes", FDTP_CONFIGURE_HEIF="yes", FDTP_MSG_LANG="en",
-                   OWN_LOG=log, LEFT="yes", PATH=fake + os.pathsep + os.environ.get("PATH", ""))
+                   OWN_LOG=log, PS="no", PATH=fake + os.pathsep + os.environ.get("PATH", ""))
     m.device(POMERA_DT)
-    # A tiny source tree lets configure use the same fake present/status helpers.
-    project = os.path.join(fake, "source")
-    os.makedirs(os.path.join(project, "mk"), exist_ok=True)
-    open(os.path.join(project, "mk", "install.mk"), "w").close()
-    os.symlink(fake, os.path.join(project, "pomera"))
-    shutil.copy(CONFIGURE, os.path.join(project, "configure"))
-    with mock.patch(__name__ + ".CONFIGURE", os.path.join(project, "configure")), \
-            mock.patch.dict(os.environ, {"LEFT": "yes", "OWN_LOG": log}):
-        for answers, args, expected in (("", ["--yes"], "yes"), ("n\nn\n", ["--lang=en"], "no")):
-            code, text, mk = m.configure(*args, ownkernel="yes", tty="yes", stdin=answers)
-            check(code == 0 and mk.get("POMERA_CLEAN_OLD") == expected
-                  and "pomera-kernel (test release) does not need these additional workarounds for the current kernel (distributed at https://www.ekesete.net/log/?p=9565):" in text, "configure leftovers: %s %s" % (mk, text))
     setup = os.path.join(POMERA, "pomera_setup.sh")
     for shell in SHELLS:
-        for left, args, answers, want in (
-                ("yes", ["--yes"], "", ["stability remove-ps", "stability remove-old", "pd remove", "cve remove", "rtc set-local-rtc 0"]),
-                ("yes", [], "n\nn\nn\n", ["stability install-ps"]),
-                ("no", ["--yes"], "", ["stability remove-ps", "rtc set-local-rtc 0"])):
-            env["LEFT"] = left
+        for ps, legacy_root, args, answers, want in (
+                ("no", legacy, ["--yes"], "", ["rtc set-local-rtc 0"]),
+                ("yes", legacy, ["--yes"], "", ["ps on", "rtc set-local-rtc 0"]),
+                ("no", "", [], "n\nn\n", ["ps off"]),
+                ("yes", "", [], "n\nn\n", [])):
+            env.update(PS=ps, FDTP_LEGACY_ROOT=legacy_root or os.path.join(fake, "none"))
             open(log, "w").close()
             code, text = run([shell, setup] + args, env=env, stdin=answers)
             check(code == 0 and open(log).read().splitlines() == want,
-                  "own setup calls: %s %s" % (open(log).read(), text))
-            check(("Remove these workarounds?\nIf yes: remove the listed additional workarounds.\nIf no: keep the listed additional workarounds.\nEither way, keep the Wi-Fi power-saving setting just selected.\nAnswer:" in text) == (left == "yes"),
-                  "leftovers question: " + text)
-            if left == "yes":
-                check("92-pomera-dma.rules" in text and "90-pomera-watchdog.conf" in text
-                      and "90-pomera-wifi-powersave.conf" not in text and "pdcharge.service" in text,
-                      "leftovers list: " + text)
+                  "own setup calls %s %s: %s %s" % (ps, args, open(log).read(), text))
+            listed = "pdcharge.service" in text and "92-pomera-dma.rules" in text and "git clone -b ichinomoto-kernel" in text
+            check(listed == bool(legacy_root) and LEGACY_EN not in text, "leftovers list: " + text)
+        env.update(PS="yes", FDTP_LEGACY_ROOT=legacy)
         open(log, "w").close()
         code, text = run([shell, setup, "--undo", "--yes"], env=env)
-        check(code == 0 and "Restore the SD boot settings from the original backup to undo PIO?\nIf yes: restore\nIf no: keep the current settings\nAnswer:" not in text
-              and "pomera-kernel rollback" in text and "pio" not in open(log).read(), "own undo: " + text)
-        # Stale answers cannot reapply the author's workarounds.
+        check(code == 0 and open(log).read().splitlines() == ["ps on", "kapt remove"] and "PIO" not in text
+              and "pomera_pdcharge.sh remove" in text, "own undo: %s %s" % (open(log).read(), text))
+        code, text = run([shell, setup, "--status"], env=env)
+        check(code == 0 and "Wi-Fi power-saving-off setting: present" in text and "pdcharge" not in text, "own status: " + text)
+        # Stale answers cannot reapply the old workarounds.
         open(log, "w").close()
-        stale = dict(env, POMERA_STABILITY="yes", POMERA_PDCHARGE="yes", POMERA_CVE="yes")
+        stale = dict(env, POMERA_STABILITY="yes", POMERA_PDCHARGE="yes", POMERA_CVE="yes", POMERA_CLEAN_OLD="yes")
         code, text = run([shell, os.path.join(fake, "install_pomera.sh")], env=stale)
         check(code == 0 and not open(log).read(), "stale own install: " + text)
-        for name, value, want in (("POMERA_WIFI_PS", "off", "stability install-ps\n"),
-                                  ("POMERA_WIFI_PS", "on", "stability remove-ps\n"),
-                                  ("POMERA_CLEAN_OLD", "yes", "stability remove-old\npd remove\ncve remove\n"),
+        for name, value, want in (("POMERA_WIFI_PS", "off", "ps off\n"),
+                                  ("POMERA_WIFI_PS", "on", "ps on\n"),
                                   ("POMERA_RTC", "yes", "rtc set-local-rtc 0\n")):
             open(log, "w").close()
             code, text = run([shell, os.path.join(fake, "install_pomera.sh")], env=dict(env, **{name: value}))
@@ -1225,92 +815,8 @@ def test_own_setup_install(m):
     m.device()
 
 
-def test_own_safety(m):
-    print("== own kernel refuses RSCE/charging before hardware access")
-    fake = os.path.join(m.root, "own-safety")
-    os.makedirs(fake, exist_ok=True)
-    log = os.path.join(fake, "calls")
-    for name in ("dd", "findmnt", "id", "systemctl", "timedatectl"):
-        path = os.path.join(fake, name)
-        with open(path, "w") as f:
-            f.write('#!/bin/sh\necho UNEXPECTED >> "$OWN_LOG"\nexit 99\n')
-        os.chmod(path, 0o755)
-    env = base_env(FDTP_CONFIGURE_OWNKERNEL="yes", FDTP_MSG_LANG="en", OWN_LOG=log,
-                   PATH=fake + os.pathsep + os.environ.get("PATH", ""))
-    for shell in SHELLS:
-        for script, modes in (("pomera_dma_pio.sh", ("wifi", "install", "restore")),
-                              ("pomera_pdcharge.sh", ("probe", "install"))):
-            for mode in modes:
-                code, text = run([shell, os.path.join(POMERA, script), mode], env=env)
-                check(code == 1 and "pomera-kernel (test release)" in text and not os.path.exists(log),
-                      "own safety %s %s: %s" % (script, mode, text))
-    spec = importlib.util.spec_from_file_location("own_pdcharge", os.path.join(POMERA, "pdcharge.py"))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    with mock.patch.dict(os.environ, {"FDTP_CONFIGURE_OWNKERNEL": "yes"}), \
-            mock.patch.object(mod, "open_checked", side_effect=AssertionError("hardware accessed")), \
-            contextlib.redirect_stdout(io.StringIO()) as output:
-        check(mod.main() == 0 and "pomera-kernel (test release)" in output.getvalue(), "own daemon did not stop")
-    code, text = run([sys.executable, "-B", os.path.join(POMERA, "pdcharge.py")], env=env)
-    check(code == 0 and "pomera-kernel (test release)" in text, "own daemon subprocess: " + text)
-    # Directory test (not just existence), and explicit no overriding detection.
-    with mock.patch.dict(os.environ, {"FDTP_CONFIGURE_OWNKERNEL": ""}), \
-            mock.patch.object(mod.os.path, "isdir", return_value=True) as isdir:
-        check(mod.own_kernel(), "own daemon directory detection")
-        isdir.assert_called_once_with("/usr/lib/pomera-kernel/" + os.uname().release)
-    with mock.patch.dict(os.environ, {"FDTP_CONFIGURE_OWNKERNEL": "no"}), \
-            mock.patch.object(mod.os.path, "isdir", side_effect=AssertionError("override ignored")):
-        check(not mod.own_kernel(), "own daemon no override")
-
-
-def test_stability_parts(m):
-    print("== stability selective files (sandbox copy, fake iw/systemctl)")
-    root = os.path.join(m.root, "stability")
-    os.makedirs(root, exist_ok=True)
-    source = open(os.path.join(POMERA, "pomera_stability.sh")).read()
-    # Rewrite paths only in a temporary copy; none can address the host.
-    source = source.replace("/etc/", root + "/etc/").replace("/sys/", root + "/sys/")
-    source = source.replace("/usr/sbin/iw", root + "/iw")
-    script = os.path.join(root, "stability.sh")
-    with open(script, "w") as f:
-        f.write(source)
-    for dev in ("20078000.dma-controller", "1021c000.mmc", "10214000.mmc", "10218000.mmc"):
-        os.makedirs(root + "/sys/devices/platform/" + dev)
-    log = root + "/calls"
-    for name, body in (("id", "echo 0"), ("iw", 'echo "iw $*" >> "$OWN_LOG"'),
-                       ("systemctl", 'echo "ctl $*" >> "$OWN_LOG"')):
-        with open(root + "/" + name, "w") as f:
-            f.write("#!/bin/sh\n" + body + "\n")
-        os.chmod(root + "/" + name, 0o755)
-    env = base_env(PATH=root + os.pathsep + os.environ.get("PATH", ""), OWN_LOG=log)
-    paths = [root + "/etc/" + p for p in ("udev/rules.d/92-pomera-dma.rules",
-              "NetworkManager/conf.d/90-pomera-wifi-powersave.conf", "systemd/system.conf.d/90-pomera-watchdog.conf")]
-    for shell in SHELLS:
-        for p in paths:
-            os.makedirs(os.path.dirname(p), exist_ok=True)
-            with open(p, "w") as f:
-                f.write("sentinel\n")
-        open(log, "w").close()
-        code, text = run([shell, script, "install-ps"], env=env)
-        check(code == 0 and "wifi.powersave = 2" in open(paths[1]).read()
-              and all(open(p).read() == "sentinel\n" for p in (paths[0], paths[2])), "install-ps files: " + text)
-        code, text = run([shell, script, "remove-old"], env=env)
-        check(code == 0 and os.path.isfile(paths[1]) and not any(os.path.exists(p) for p in (paths[0], paths[2])),
-              "remove-old files: " + text)
-        # remove-ps must also preserve old files if they still exist.
-        for p in (paths[0], paths[2]):
-            with open(p, "w") as f:
-                f.write("sentinel\n")
-        code, text = run([shell, script, "remove-ps"], env=env)
-        check(code == 0 and not os.path.exists(paths[1])
-              and all(open(p).read() == "sentinel\n" for p in (paths[0], paths[2])), "remove-ps files: " + text)
-        check(open(log).read().splitlines() == ["iw dev wlan0 set power_save off", "ctl reload NetworkManager",
-                                               "iw dev wlan0 set power_save on", "ctl reload NetworkManager"],
-              "selective stability commands: " + open(log).read())
-
-
 def test_kernel_apt(m):
-    print("== kernel apt questions, source/install/remove/status and key validation")
+    print("== kernel apt: source/remove/status, the key the image's fdtp.sources uses, key validation")
     m.device(POMERA_DT)
     fake = os.path.join(m.root, "kernel-apt")
     os.makedirs(fake)
@@ -1324,25 +830,20 @@ def test_kernel_apt(m):
     with open(helper_copy, "w") as f:
         f.write(helper_source.replace('gpghome=$(mktemp -d)',
                                      'gpghome=$(mktemp -d "$FDTP_KERNEL_APT_ROOT/../gpg.XXXXXXXX")'))
-    installer_copy = os.path.join(fake, "install_pomera.sh")
-    with open(installer_copy) as f:
-        installer_source = f.read()
-    with open(installer_copy, "w") as f:
-        f.write(installer_source.replace('newf=$(mktemp)',
-                                         'newf=$(mktemp "$FDTP_KERNEL_APT_ROOT/../new.XXXXXXXX")'))
     log = os.path.join(fake, "calls")
     root = os.path.join(fake, "root")
     os.makedirs(root)
     key = os.path.join(root, "usr/share/keyrings/pomera-kernel.asc")
     source = os.path.join(root, "etc/apt/sources.list.d/pomera-kernel.sources")
+    # The own SD image's FDTP source (tools/image/build_image.sh write_sources): signed with the same key.
+    fdtp_sources = os.path.join(root, "etc/apt/sources.list.d/fdtp.sources")
+    fdtp_text = ("Types: deb\nURIs: https://yasoteien.github.io/fdtp-apt/\nSuites: stable\nComponents: main\n"
+                 "Architectures: armhf\nSigned-By: /usr/share/keyrings/pomera-kernel.asc\n")
     for name, body in {
         "id": "echo 0\n",
-        "apt": 'echo "$*" >> "$APT_LOG"; exit "${APT_FAIL:-0}"\n',
-        "pomera_stability.sh": 'case "$1" in remove-ps|install) exit 0 ;; *) exit 1 ;; esac\n',
+        "apt": 'echo "$*" >> "$APT_LOG"; exit 0\n',
+        "pomera_wifi_ps.sh": 'case "$1" in on|off) exit 0 ;; *) exit 1 ;; esac\n',
         "pomera_mount_internal.sh": 'exit 1\n',
-        "pomera_pdcharge.sh": 'exit 1\n',
-        "pomera_cve_2026_98432.sh": 'exit 1\n',
-        "pomera_dma_pio.sh": 'case "$1" in backup-dir) echo /fake ;; *) exit 1 ;; esac\n',
     }.items():
         path = os.path.join(fake, name)
         with open(path, "w") as f:
@@ -1351,65 +852,90 @@ def test_kernel_apt(m):
     env = base_env(FDTP_POMERA_DIR=fake, FDTP_KERNEL_APT_ROOT=root, FDTP_CONFIGURE_UID="0",
                    FDTP_CONFIGURE_DT=m.dt, FDTP_CONFIGURE_TTY="yes", FDTP_CONFIGURE_HEIF="yes",
                    FDTP_CONFIGURE_PROBE="exit 1", FDTP_CONFIGURE_APT=os.path.join(fake, "apt"),
-                   FDTP_CONFIGURE_PDCHARGE_PROBE="exit 1", FDTP_CONFIGURE_CVE_PROBE="exit 1",
                    POMERA_KERNEL_APT_URL="http://apt.example.invalid/kernel/", APT_LOG=log,
                    FDTP_MSG_LANG="en", PATH=fake + os.pathsep + os.environ.get("PATH", ""))
+    own = dict(env, FDTP_CONFIGURE_OWNKERNEL="yes")
     setup = os.path.join(POMERA, "pomera_setup.sh")
     helper = os.path.join(fake, "pomera_kernel_apt.sh")
     installer = os.path.join(fake, "install_pomera.sh")
     bundled = open(os.path.join(fake, "pomera-kernel.asc"), "rb").read()
     expected = ("Types: deb\nURIs: http://apt.example.invalid/kernel/\nSuites: stable\n"
                 "Components: main\nArchitectures: armhf\nSigned-By: /usr/share/keyrings/pomera-kernel.asc\n")
+
+    def clean():
+        for f in (key, source, fdtp_sources, log):
+            if os.path.exists(f):
+                os.remove(f)
+
     for shell in SHELLS:
-        # Configure persists the default and explicit yes; it never installs.
+        clean()
+        # Another kernel: nothing asked, nothing installed (1.18 offered pomera-kernel on ichinomoto's image).
         for lang in ("en", "ja"):
-            question = ("pomera-kernel（試験版、カーネルと U-Boot の組）を apt で入れ、次回起動で試しますか？\nはいの場合：導入\nいいえの場合：導入しない、既存設定を残す\n入力:" if lang == "ja" else
-                        "Install pomera-kernel (test release, the kernel and U-Boot as a set) through apt and try it on the next boot?\nIf yes: install\nIf no: do not install; keep existing settings\nAnswer:")
             code, text, mk = m.configure("--yes", "--lang=" + lang, shell=shell, lang=lang)
-            check(code == 0 and mk.get("POMERA_KERNEL_APT") == "no" and question + " [y/N]" in text,
-                  "kernel apt configure default: " + text)
-            code, text, mk = m.configure("--lang=" + lang, tty="yes", stdin="n\ny\n", shell=shell,
-                                         pdcharge_probe="exit 1", lang=lang)
-            check(code == 0 and mk.get("POMERA_KERNEL_APT") == "yes" and question in text,
-                  "kernel apt configure yes: " + text)
+            check(code == 0 and mk.get("POMERA_KERNEL_APT") == "keep" and "Install pomera-kernel" not in text,
+                  "kernel apt configure, other kernel: " + text)
         question_body = '. "$PDIR/pomera_questions.sh"; msg_init; tty_init 1; ask_kernel_apt; echo "RESULT=$KERNEL_APT"'
-        code, text = run([shell, "-c", question_body], env=dict(env, PDIR=fake, POMERA_KERNEL_APT_DEFAULT="y"))
-        check(code == 0 and "[Y/n]" in text and "RESULT=yes" in text and not os.path.exists(key),
-              "kernel apt default override: " + text)
+        code, text = run([shell, "-c", question_body], env=dict(env, PDIR=fake))
+        check(code == 0 and text == "RESULT=keep\n" and not os.path.exists(key), "kernel apt, other kernel: " + text)
+        code, text = run([shell, setup, "--yes"], env=env)
+        check(code == 0 and not os.path.exists(key) and not os.path.exists(log) and LEGACY_EN in text,
+              "kernel apt setup, other kernel, did something: " + text)
+        # install is gone: the helper and a 1.18 config.mk's yes only point to the new image.
+        for args, want_code in (([helper, "install"], 2), ([installer], 0)):
+            code, text = run([shell] + args, env=dict(env, POMERA_KERNEL_APT="yes"))
+            check(code == want_code and "dropped in FDTP 1.19" in text and "pomera-dm250-image" in text
+                  and not os.path.exists(key) and not os.path.exists(source) and not os.path.exists(log)
+                  and "sudo reboot" not in text, "kernel apt install dropped %s: %s" % (args[-1], text))
+        code, text = run([shell, helper], env=env)
+        check(code == 2 and "usage" in text, "kernel apt without a mode: " + text)
         for mode in ("no", "keep"):
             code, text = run([shell, installer], env=dict(env, POMERA_KERNEL_APT=mode))
             check(code == 0 and not os.path.exists(log) and not os.path.exists(key), "kernel apt no/keep: " + text)
-        code, text = run([shell, setup, "--yes"], env=env)
-        check(code == 0 and "[y/N]" in text and not os.path.exists(key) and not os.path.exists(log),
-              "kernel apt setup default did something: " + text)
-        code, text = run([shell, setup], env=env, stdin="n\ny\n")
-        check(code == 0 and os.path.exists(key) and open(key, "rb").read() == bundled
-              and open(source).read() == expected and os.stat(key).st_mode & 0o777 == 0o644
-              and os.stat(source).st_mode & 0o777 == 0o644
-              and open(log).read().splitlines() == ["update", "install -y pomera-kernel"]
-              and "kept for later boots" in text
-              and "./configure" in text and "sudo make install" in text and "sudo fdtp-pomera-setup" in text
-              and text.count("Please reboot (sudo reboot)") == 1, "kernel apt install: " + text)
-        # --status and --undo include a source even when nothing else is set.
-        for lang, label in (("en", "apt distribution source registration / signature verification key for pomera-kernel (test release)"), ("ja", "pomera-kernel（試験版）を apt で入れるための配布元の登録・署名確認用の鍵")):
-            code, text = run([shell, setup, "--status"], env=dict(env, FDTP_MSG_LANG=lang))
-            check(code == 0 and label in text, "kernel apt setup status: " + text)
-        code, text = run([shell, setup, "--undo", "--yes"], env=env)
-        check(code == 0 and "kernel stays installed" in text and not os.path.exists(key)
-              and not os.path.exists(source), "kernel apt undo: " + text)
-        os.remove(log)
-        own = dict(env, FDTP_CONFIGURE_OWNKERNEL="yes")
+        # pomera-kernel: the source is added when missing, then left alone.
         for want in ("source", "keep"):
             code, text, mk = m.configure("--yes", ownkernel="yes", kernel_root=root, shell=shell)
-            check(code == 0 and mk.get("POMERA_KERNEL_APT") == want
-                  and "Install pomera-kernel (test release) through apt and try" not in text, "own apt configure: " + text)
-            question_body = '. "$PDIR/pomera_questions.sh"; msg_init; tty_init 1; ask_kernel_apt; echo "RESULT=$KERNEL_APT"'
+            check(code == 0 and mk.get("POMERA_KERNEL_APT") == want, "own apt configure: " + text)
             code, text = run([shell, "-c", question_body], env=dict(own, PDIR=fake))
             check(code == 0 and text == "RESULT=" + want + "\n", "own apt question: " + text)
             code, text = run([shell, setup, "--yes"], env=own)
-            check(code == 0 and os.path.exists(key) and not os.path.exists(log)
-                  and "Install pomera-kernel (test release) through apt and try" not in text, "own apt setup: " + text)
-        # Either file alone means status=true, as specified.
+            check(code == 0 and os.path.exists(key) and open(key, "rb").read() == bundled
+                  and open(source).read() == expected and os.stat(key).st_mode & 0o777 == 0o644
+                  and os.stat(source).st_mode & 0o777 == 0o644 and not os.path.exists(log), "own apt setup: " + text)
+        # --status and --undo with only the kernel source (no other user of the key): both go.
+        for lang, label in (("en", "apt distribution source registration / signature verification key for pomera-kernel (test release)"), ("ja", "pomera-kernel（試験版）を apt で入れるための配布元の登録・署名確認用の鍵")):
+            code, text = run([shell, setup, "--status"], env=dict(own, FDTP_MSG_LANG=lang))
+            check(code == 0 and label in text, "kernel apt setup status: " + text)
+        code, text = run([shell, setup, "--undo", "--yes"], env=own)
+        check(code == 0 and "kernel stays installed" in text and not os.path.exists(key)
+              and not os.path.exists(source), "kernel apt undo: " + text)
+        # The own SD image: fdtp.sources is signed with the same key. --undo removes the
+        # kernel source only and keeps the key; afterwards nothing is listed any more.
+        code, text = run([shell, helper, "source"], env=env)
+        with open(fdtp_sources, "w") as f:
+            f.write(fdtp_text)
+        code, text = run([shell, helper, "status"], env=env)
+        check(code == 0, "image: kernel source there, status: " + text)
+        code, text = run([shell, setup, "--undo", "--yes"], env=own)
+        check(code == 0 and not os.path.exists(source) and os.path.exists(key) and open(key, "rb").read() == bundled
+              and open(fdtp_sources).read() == fdtp_text and "is kept" in text, "image undo kept the key: " + text)
+        code, text = run([shell, helper, "status"], env=env)
+        check(code == 1, "image: only the key used by fdtp.sources is left, status: %d %s" % (code, text))
+        code, text = run([shell, setup, "--status"], env=own)
+        check(code == 1 and "apt distribution source" not in text, "image: setup --status lists the key: " + text)
+        code, text = run([shell, helper, "remove"], env=env)
+        check(code == 0 and os.path.exists(key), "image: remove again kept the key: " + text)
+        # The same with the old one-line list (sources.list) naming the key.
+        os.remove(fdtp_sources)
+        lst = os.path.join(root, "etc/apt/sources.list")
+        with open(lst, "w") as f:
+            f.write("deb [signed-by=/usr/share/keyrings/pomera-kernel.asc] https://yasoteien.github.io/fdtp-apt/ stable main\n")
+        code, text = run([shell, helper, "remove"], env=env)
+        check(code == 0 and os.path.exists(key), "sources.list user kept the key: " + text)
+        os.remove(lst)
+        code, text = run([shell, helper, "remove"], env=env)
+        check(code == 0 and not os.path.exists(key), "no other user: key removed: " + text)
+        # Either our source or an unused key means status=true.
+        code, text = run([shell, helper, "source"], env=env)
         os.remove(key)
         code, text = run([shell, helper, "status"], env=env)
         check(code == 0, "kernel source-only status: " + text)
@@ -1420,17 +946,19 @@ def test_kernel_apt(m):
         code, text = run([shell, helper, "remove"], env=env)
         code, text = run([shell, helper, "status"], env=env)
         check(code == 1, "kernel apt empty status: " + text)
-        # Missing gpg must stop before placing either file or calling apt.
+        code, text = run([shell, helper, "remove"], env=dict(env, FDTP_CONFIGURE_UID="1000"))
+        check(code == 1 and "need root" in text, "kernel apt remove without root: " + text)
+        # Missing gpg must stop before placing either file.
         nogpg = os.path.join(fake, "nogpg")
         os.makedirs(nogpg, exist_ok=True)
         if not os.path.exists(os.path.join(nogpg, "dirname")):
             os.symlink(shutil.which("dirname"), os.path.join(nogpg, "dirname"))
         code, text = run([shutil.which(shell), helper, "source"], env=dict(env, PATH=nogpg))
         check(code == 1 and "needs gpg" in text and not os.path.exists(key)
-              and not os.path.exists(source) and not os.path.exists(log), "kernel apt missing gpg: " + text)
+              and not os.path.exists(source), "kernel apt missing gpg: " + text)
         code, text = run([shell, helper, "source"], env=dict(env, POMERA_KERNEL_APT_URL=""))
-        check(code == 0 and "URIs: https://yasoteien.github.io/pomera-kernel-apt/\n" in open(source).read()
-              and not os.path.exists(log), "kernel apt default URL: " + text)
+        check(code == 0 and "URIs: https://yasoteien.github.io/pomera-kernel-apt/\n" in open(source).read(),
+              "kernel apt default URL: " + text)
         code, text = run([shell, helper, "remove"], env=env)
         # Fake gpg reports a different primary fingerprint without importing keys.
         badbin = os.path.join(fake, "badbin")
@@ -1438,23 +966,17 @@ def test_kernel_apt(m):
         with open(os.path.join(badbin, "gpg"), "w") as f:
             f.write("#!/bin/sh\nprintf 'pub::::::::::\\nfpr:::::::::0000000000000000000000000000000000000000:\\n'\n")
         os.chmod(os.path.join(badbin, "gpg"), 0o755)
-        bad = dict(env, PATH=badbin + os.pathsep + env["PATH"])
-        for mode in ("source", "install"):
-            code, text = run([shell, helper, mode], env=bad)
-            check(code == 1 and "fingerprint mismatch" in text and not os.path.exists(key)
-                  and not os.path.exists(source) and not os.path.exists(log), "kernel apt wrong fingerprint: " + text)
-        # Unreadable key and failed apt update must stop before installation.
+        code, text = run([shell, helper, "source"], env=dict(env, PATH=badbin + os.pathsep + env["PATH"]))
+        check(code == 1 and "fingerprint mismatch" in text and not os.path.exists(key)
+              and not os.path.exists(source), "kernel apt wrong fingerprint: " + text)
+        # An unreadable key stops before placing anything.
         with open(os.path.join(fake, "pomera-kernel.asc"), "w") as f:
             f.write("invalid public key\n")
-        code, text = run([shell, helper, "install"], env=env)
-        check(code != 0 and not os.path.exists(key) and not os.path.exists(log), "kernel apt invalid key: " + text)
+        code, text = run([shell, helper, "source"], env=env)
+        check(code != 0 and not os.path.exists(key) and not os.path.exists(source), "kernel apt invalid key: " + text)
         with open(os.path.join(fake, "pomera-kernel.asc"), "wb") as f:
             f.write(bundled)
-        code, text = run([shell, installer], env=dict(env, POMERA_KERNEL_APT="yes", APT_FAIL="9"))
-        check(code != 0 and open(log).read() == "update\n" and "kept for later boots" not in text,
-              "kernel apt update failure not propagated: " + text)
-        code, text = run([shell, helper, "remove"], env=env)
-        os.remove(log)
+        check(not os.path.exists(log), "apt was run: " + (open(log).read() if os.path.exists(log) else ""))
         check(not any(f.endswith((".gpg", ".kbx")) for f in os.listdir(fake)), "gpg wrote a keyring/trustdb")
     m.device()
 
@@ -1480,11 +1002,8 @@ def test_wording_regressions(m):
         f.write("/dev/fake /mnt/pomera-internal vfat ro 0 0\n")
     log = os.path.join(fake, "calls")
     helpers = {
-        "pomera_stability.sh": 'case "$1" in present) [ "$STAB" = yes ] || exit 1; printf "%s\\n" /etc/NetworkManager/conf.d/90-pomera-wifi-powersave.conf /etc/systemd/system.conf.d/90-pomera-watchdog.conf ;; remove) echo stability >> "$WORD_LOG"; exit "${REMOVE_FAIL:-0}" ;; *) exit 1 ;; esac\n',
-        "pomera_pdcharge.sh": 'exit 1\n',
-        "pomera_cve_2026_98432.sh": 'exit 1\n',
+        "pomera_wifi_ps.sh": 'case "$1" in status) [ "$PS" = yes ] || exit 1; echo /etc/NetworkManager/conf.d/90-pomera-wifi-powersave.conf ;; on) echo ps >> "$WORD_LOG"; exit "${REMOVE_FAIL:-0}" ;; *) exit 1 ;; esac\n',
         "pomera_kernel_apt.sh": 'case "$1" in status) [ "$APT_SET" = yes ] ;; remove) echo apt >> "$WORD_LOG" ;; *) exit 1 ;; esac\n',
-        "pomera_dma_pio.sh": 'case "$1" in state) echo "$PIO" ;; backup-dir) echo /fake ;; restore) echo restore >> "$WORD_LOG"; exit "${RESTORE_FAIL:-0}" ;; *) exit 1 ;; esac\n',
     }
     for name, body in helpers.items():
         with open(os.path.join(fake, name), "w") as f:
@@ -1495,7 +1014,7 @@ def test_wording_regressions(m):
     m.device(POMERA_DT)
     env = base_env(FDTP_POMERA_DIR=fake, FDTP_CONFIGURE_DT=m.dt, FDTP_CONFIGURE_UID="0",
                    FDTP_CONFIGURE_ADJTIME=adj, FDTP_CONFIGURE_TTY="yes", WORD_LOG=log,
-                   STAB="no", PIO="original", APT_SET="no")
+                   PS="no", APT_SET="no", FDTP_LEGACY_ROOT=os.path.join(fake, "no-legacy"))
     setup = os.path.join(POMERA, "pomera_setup.sh")
     mount = os.path.join(fake, "pomera_mount_internal.sh")
     for shell in SHELLS:
@@ -1523,28 +1042,21 @@ def test_wording_regressions(m):
                   "clock-only undo: " + text)
             with open(fstab, "w") as f:
                 f.write(content)
-            # Both removal questions declined: no writes and no reboot advice.
+            # The removal question declined: no writes and no reboot advice.
             open(log, "w").close()
-            code, text = run([shell, setup, "--undo"], env=dict(env, STAB="yes", PIO="wifi-pio"), stdin="n\nn\n")
+            code, text = run([shell, setup, "--undo"], env=dict(env, PS="yes"), stdin="n\n")
             check(code == 0 and "sudo reboot" not in text and not open(log).read(), "declined undo: " + text)
             check(text.count("大文字の方を選びます" if lang == "ja" else "Press Enter without typing") == 1,
                   "hint not shown exactly once: " + text)
             # Isolate each successful, failed, or immediate-only change.
             open(fstab, "w").close()
             for extra, answers, calls, reboot in (
-                    ({"STAB": "yes"}, "y\n", "stability\n", True),
-                    ({"STAB": "yes", "REMOVE_FAIL": "8"}, "y\n", "stability\n", False),
-                    ({"PIO": "wifi-pio"}, "y\n", "restore\n", True),
-                    ({"PIO": "wifi-pio", "RESTORE_FAIL": "8"}, "y\n", "restore\n", False),
+                    ({"PS": "yes"}, "y\n", "ps\n", False),
                     ({"APT_SET": "yes"}, "y\n", "apt\n", False)):
                 open(log, "w").close()
                 code, text = run([shell, setup, "--undo"], env=dict(env, **extra), stdin=answers)
                 check(code == 0 and open(log).read() == calls and ("sudo reboot" in text) == reboot,
                       "conditional reboot %s: %s" % (extra, text))
-            for pio, label in (("wifi-pio", "Wi-Fi だけ" if lang == "ja" else "Only Wi-Fi"),
-                               ("pio", "Wi-Fi 以外も" if lang == "ja" else "Wi-Fi and other devices")):
-                code, text = run([shell, setup, "--status"], env=dict(env, PIO=pio))
-                check(code == 0 and label in text and "PIO" in text, "PIO status label: " + text)
             with open(fstab, "w") as f:
                 f.write(content)
     m.device()
@@ -1552,47 +1064,16 @@ def test_wording_regressions(m):
 
 
 def test_review2_wording(m):
-    print("== review 2: USB conditions, standalone removal list, login mount state and public help")
+    print("== review 2: summary meanings, login mount state and public help")
     m.device(POMERA_DT)
-    for lang, required in (
-            ("ja", ("USB 接続中、充電に使う入力電流の上限が 2.0 A 未満なら 2.0 A に引き上げます。",
-                    "すでに 2.0 A 以上なら変えません。ハブの有無は判別しません。",
-                    "有効な間は、PC の USB ポートなど給電能力の低い接続先では使わないでください。")),
-            ("en", ("While USB is connected, raise the charging input current limit to 2.0 A if it is below 2.0 A.",
-                    "If it is already 2.0 A or higher, leave it unchanged. The program does not detect whether a hub is present.",
-                    "While enabled, do not use connections with low power capacity, such as a PC USB port."))):
-        code, text, mk = m.configure("--yes", "--lang=" + lang, uid="0", probe="echo vfat",
-                                     pdcharge_probe="exit 0", cve_probe="exit 0", lang=lang)
-        check(code == 0 and all(part in text for part in required), "USB conditions / warning " + lang + ": " + text)
+    for lang in ("ja", "en"):
+        code, text, mk = m.configure("--yes", "--lang=" + lang, uid="0", probe="echo vfat", lang=lang, ownkernel="yes")
         summary = text.split("== 設定（" if lang == "ja" else "== Settings (", 1)[1]
         check(("起動時に読み取り専用で自動利用" if lang == "ja" else "automatic read-only access at boot") in summary
-              and ("既存設定を変更しない" if lang == "ja" else "keep existing settings") in summary,
+              and ("配布元の登録のみ" if lang == "ja" else "register distribution source only") in summary,
               "summary meanings " + lang + ": " + summary)
     fake = os.path.join(m.root, "review2")
     os.makedirs(fake)
-    helpers = {
-        "pomera_stability.sh": 'case "$1" in present) case "$LEFT" in dma|all) echo /etc/udev/rules.d/92-pomera-dma.rules ;; esac; case "$LEFT" in watchdog|all) echo /etc/systemd/system.conf.d/90-pomera-watchdog.conf ;; esac ;; esac\n',
-        "pomera_pdcharge.sh": '[ "$LEFT" = pd ] || [ "$LEFT" = all ]\n',
-        "pomera_cve_2026_98432.sh": '[ "$LEFT" = cve ] || [ "$LEFT" = all ]\n',
-    }
-    for name, body in helpers.items():
-        with open(os.path.join(fake, name), "w") as f:
-            f.write("#!/bin/sh\n" + body)
-    labels = {
-        "ja": ("機器の省電力に関する旧対策", "停止時の自動再起動", "PD ハブ充電の旧対策", "通信の脆弱性への旧対策（通信を遮断する部品 nftables）"),
-        "en": ("Old device power-saving workaround", "Automatic restart on a freeze", "Old PD hub charging workaround", "Old network vulnerability workaround (nftables traffic filter)"),
-    }
-    script = '. "$QUESTIONS"; msg_init; TTY=yes; WIFI_PS=off; ask_leftovers; printf "\\nCLEAN=%s WIFI=%s\\n" "$CLEAN_OLD" "$WIFI_PS"'
-    for shell in SHELLS:
-        for lang in ("ja", "en"):
-            for left, indexes in (("dma", (0,)), ("watchdog", (1,)), ("pd", (2,)), ("cve", (3,)), ("all", (0, 1, 2, 3))):
-                env = base_env(QUESTIONS=os.path.join(POMERA, "pomera_questions.sh"), PDIR=fake,
-                               FDTP_MSG_LANG=lang, LEFT=left)
-                code, text = run([shell, "-c", script], env=env, stdin="n\n")
-                question = text.split("向けの次の追加対策は、" if lang == "ja" else "pomera-kernel (test release) does not need these additional workarounds", 1)[1]
-                check(code == 0 and all((label in question) == (i in indexes) for i, label in enumerate(labels[lang]))
-                      and ("直前に選んだ Wi-Fi の省電力設定は残します。" if lang == "ja" else "keep the Wi-Fi power-saving setting just selected.") in question
-                      and "CLEAN=no WIFI=off" in text, "standalone removal targets %s %s: %s" % (lang, left, text))
     source = open(os.path.join(POMERA, "pomera_mount_internal.sh")).read()
     profile = source.split("cat > $PROFILE <<'PROFILE_END'\n", 1)[1].split("\nPROFILE_END", 1)[0]
     statefile = os.path.join(fake, "check")
@@ -1609,13 +1090,8 @@ def test_review2_wording(m):
                       and ("読み書きできることを確認できませんでした。" if lang == "ja" else "could not confirm that internal documents") in text,
                       "login mount state %s %s: %s" % (lang, mount, text))
         code, help_text = run([shell, os.path.join(POMERA, "pomera_setup.sh"), "--help"])
-        # Usage is reached after hardware guards: inspect the exact excerpt without accessing hardware.
-        source = open(os.path.join(POMERA, "pomera_dma_pio.sh")).read()
-        first, last = map(int, re.search(r"sed -n '(\d+),(\d+)p'", source).groups())
-        usage_text = "\n".join(source.splitlines()[first - 1:last])
-        for kind, text in (("help", help_text), ("usage", usage_text)):
-            check("pomera-kernel (test release)" in text and "previous kernel and U-Boot together" in text
-                  and not re.search(r"own kernel|自前|作者|FDTP_CONFIGURE_", text, re.I), "public " + kind + ": " + text)
+        check("pomera-kernel" in help_text and "1.18" in help_text
+              and not re.search(r"own kernel|自前|作者|FDTP_CONFIGURE_", help_text, re.I), "public help: " + help_text)
     m.device()
 
 def test_dict(m):
@@ -1625,22 +1101,26 @@ def test_dict(m):
                                ("en", "Make the stock electronic dictionaries available to FDTP?")):
             m.device(POMERA_DT)
             code, text, mk = m.configure("--yes", uid="0", shell=shell, lang=lang,
-                                         dict_probe="exit 0")
+                                         dict_probe="exit 0", ownkernel="yes")
             check(code == 0 and mk.get("POMERA_DICT") == "yes" and question in text
                   and text.index("fstab.bak-dict") < text.index(question)
                   and "unpersist" in text and "umount" in text, "dictionary default/intro: " + text)
             code, text, mk = m.configure("--lang=" + lang, uid="0", tty="yes", stdin="n\nn\n", shell=shell,
-                                         lang=lang, dict_probe="exit 0")
+                                         lang=lang, dict_probe="exit 0", ownkernel="yes")
             check(code == 0 and mk.get("POMERA_DICT") == "no", "dictionary no: " + text)
             for opts in ({"uid": "1000"}, {"uid": "0", "dict_probe": "exit 1"},
                          {"uid": "0", "uname": "Darwin", "dict_probe": "exit 0"}):
-                code, text, mk = m.configure("--yes", shell=shell, lang=lang, **opts)
+                code, text, mk = m.configure("--yes", shell=shell, lang=lang, ownkernel="yes", **opts)
                 check(code == 0 and mk.get("POMERA_DICT") == "keep" and question not in text,
                       "dictionary skipped: " + text)
             m.device(b"ordinary,pc\0")
-            code, text, mk = m.configure("--yes", uid="0", shell=shell, dict_probe="exit 0")
+            code, text, mk = m.configure("--yes", uid="0", shell=shell, dict_probe="exit 0", ownkernel="yes")
             check(code == 0 and mk.get("POMERA_DICT") == "keep" and question not in text,
                   "dictionary non-DM250: " + text)
+            m.device(POMERA_DT)
+            code, text, mk = m.configure("--yes", uid="0", shell=shell, lang=lang, dict_probe="exit 0")
+            check(code == 0 and mk.get("POMERA_DICT") == "keep" and question not in text,
+                  "dictionary on another kernel: " + text)
     fake = os.path.join(m.root, "dict-setup")
     os.makedirs(fake)
     shutil.copy(os.path.join(POMERA, "pomera_questions.sh"), fake)
@@ -1648,10 +1128,8 @@ def test_dict(m):
     helpers = {
         "pomera_mount_dict.sh": 'case "$1" in probe) exit 0 ;; persisted) [ "$FAKE_DICT_SET" = yes ] ;; *) echo "$1" >> "$DICT_LOG" ;; esac\n',
         "install_pomera.sh": 'echo "DICT=$POMERA_DICT" >> "$DICT_LOG"\n',
-        "pomera_dma_pio.sh": 'case "$1" in state) echo original ;; backup-dir) echo /fake ;; *) exit 1 ;; esac\n',
     }
-    for name in ("pomera_stability.sh", "pomera_mount_internal.sh", "pomera_pdcharge.sh",
-                 "pomera_cve_2026_98432.sh", "pomera_kernel_apt.sh"):
+    for name in ("pomera_wifi_ps.sh", "pomera_mount_internal.sh", "pomera_kernel_apt.sh"):
         helpers[name] = 'exit 1\n'
     for name, body in helpers.items():
         with open(os.path.join(fake, name), "w") as f:
@@ -1734,12 +1212,11 @@ def main():
         m = Machine(tmp)
         for test, args in ((test_syntax, ()), (test_deps_cover_makefiles, ()), (test_darwin, (m,)),
                            (test_linux_deps, (m,)), (test_options, (m,)), (test_pomera, (m,)), (test_install, (m,)),
-                           (test_make_reads_config, (m,)), (test_make_pio, (tmp,)), (test_install_pomera, (m,)),
-                           (test_setup, (m,)), (test_heif, (m,)), (test_pdcharge_questions, (m,)),
-                           (test_pdcharge_setup, (m,)), (test_pdcharge_safety, (m,)), (test_pdcharge_loop, (m,)),
-                           (test_cve_questions, (m,)), (test_cve_setup, (m,)), (test_cve_kernel, (m,)),
-                           (test_cve_rules, (m,)), (test_own_kernel, (m,)), (test_own_setup_install, (m,)),
-                           (test_kernel_apt, (m,)), (test_wording_regressions, (m,)), (test_review2_wording, (m,)), (test_own_safety, (m,)), (test_stability_parts, (m,)), (test_dict, (m,)), (test_private, (tmp,))):
+                           (test_make_reads_config, (m,)), (test_install_pomera, (m,)), (test_wifi_ps, (m,)),
+                           (test_image_contract, (m,)), (test_setup, (m,)), (test_heif, (m,)),
+                           (test_own_kernel, (m,)), (test_own_setup_install, (m,)),
+                           (test_kernel_apt, (m,)), (test_wording_regressions, (m,)), (test_review2_wording, (m,)),
+                           (test_dict, (m,)), (test_private, (tmp,))):
             try:
                 test(*args)
             except Exception as e:  # a broken step is a failure, the others still run

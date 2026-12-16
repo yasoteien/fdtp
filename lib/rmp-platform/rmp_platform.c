@@ -95,7 +95,10 @@ static int rmp_xdnd_take_result(RmpXdnd *d) { (void)d; return -1; }
 typedef EGLBoolean (EGLAPIENTRY *SetDamageRegionFn)(EGLDisplay, EGLSurface, EGLint *, EGLint);
 typedef EGLDisplay (EGLAPIENTRY *GetPlatformDisplayFn)(EGLenum, void *, const EGLint *);
 typedef EGLSurface (EGLAPIENTRY *CreatePlatformWindowSurfaceFn)(EGLDisplay, EGLConfig, void *, const EGLint *);
-/* X11: no flip events; frames are paced by the clock at this rate. */
+/* X11: no flip events; frames are paced by the clock. The rate is the
+ * display's own (read from DRM, 59.993Hz on the Pomera's LCD); this is the
+ * fallback when it cannot be read. Pacing at 60Hz against a 59.993Hz display
+ * drifts one vblank about every 2.4 minutes (a doubled or dropped frame). */
 #define X11_PERIOD (1.0 / 60.0)
 
 enum { FRAME_NONE, FRAME_ACTIVE, FRAME_SKIP_IDLE, FRAME_SKIP_TIME };
@@ -616,7 +619,12 @@ int rmp_platform_init(const rmp_platform_options *options)
                 P.width, P.height, out_w, out_h);
     rmp_damage_init(&P.damage, P.width, P.height);
     rmp_damage_add_full(&P.damage);
-    rmp_pacing_init(&P.pacing, P.x11 ? X11_PERIOD : rmp_kms_refresh_period(P.kms));
+    double period = P.x11 ? rmp_kms_active_refresh_period(NULL) : rmp_kms_refresh_period(P.kms);
+    if (P.x11) {
+        if (period > 0) fprintf(stderr, "display: x11, paced at the display's %.3f Hz\n", 1.0 / period);
+        else { period = X11_PERIOD; fprintf(stderr, "display: x11, refresh unknown, paced at 60 Hz\n"); }
+    }
+    rmp_pacing_init(&P.pacing, period);
     double now = rmp_now_seconds();
     if (P.x11) {
         P.xdnd = rmp_xdnd_open(P.x11);

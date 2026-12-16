@@ -325,6 +325,23 @@ double rmp_kms_refresh_period(const RmpKms *k)
     return (double)k->mode.htotal * k->mode.vtotal / ((double)k->mode.clock * 1000.0);
 }
 
+double rmp_kms_active_refresh_period(const char *card)
+{
+    int fd = open(card ? card : "/dev/dri/card0", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
+    double period = 0;
+    drmModeRes *res = drmModeGetResources(fd);
+    for (int i = 0; res && i < res->count_crtcs && period == 0; i++) {
+        drmModeCrtc *c = drmModeGetCrtc(fd, res->crtcs[i]);
+        if (c && c->mode_valid && c->mode.clock && c->mode.htotal && c->mode.vtotal)
+            period = (double)c->mode.htotal * c->mode.vtotal / ((double)c->mode.clock * 1000.0);
+        drmModeFreeCrtc(c);
+    }
+    drmModeFreeResources(res);
+    close(fd);
+    return period;
+}
+
 unsigned long rmp_kms_flip_count(const RmpKms *k) { return k ? k->flips : 0; }
 
 int rmp_kms_flip_record(const RmpKms *k, unsigned long index, double *time, unsigned *sequence)

@@ -81,6 +81,15 @@ The novel editor (ruby and emphasis dots) and the F2 conversion menu.
 
 ## Install
 
+### On a Pomera DM250, the SD image is recommended
+
+For the Pomera DM250 (Japanese model) there is a Debian 13 SD image with its own kernel (pomera-kernel) that comes with FDTP and the recommended settings already applied: https://github.com/yasoteien/pomera-dm250-image. Its users do not need to run `./configure`. The internal memory and the stock dictionaries are set up on the first boot; when that cannot be done, the login message points to `sudo fdtp-pomera-setup`.
+
+FDTP looks after only this image (pomera-kernel). The workarounds for the kernel of ichinomoto's Debian 13 image for the D250 (https://www.ekesete.net/log/?p=9565) — Wi-Fi PIO and automatic restart, PD hub charging, the CVE-2026-98432 mitigation — and their questions were frozen in 1.18, which is kept as the tag `v1.18` and the branch `ichinomoto-kernel`.
+
+- On that kernel, from 1.19 on, `./configure`, `fdtp-pomera-setup` and the .deb's install ask nothing about the Pomera, change nothing, and say so.
+- Workarounds installed with 1.18 or earlier keep working. Any that are left are listed with how to remove them with the 1.18 scripts.
+
 ### From a release (.deb)
 
 The [Releases](https://github.com/yasoteien/fdtp/releases) page has `.deb` packages for the Pomera (armhf) and for PCs (amd64).
@@ -101,18 +110,13 @@ sudo make install           # sudo make uninstall removes it
 `./configure` checks for the libraries the build needs. If something is missing, it stops and prints the `sudo apt install` line with the Debian package names. It then asks a few questions. Each question comes after a short explanation of what it does and how to undo it.
 
 1. **Language** of the screens: Japanese, English, or auto (follow `LANG`). You can change it later with `z`.
-2. **Only on a Pomera DM250**: stabilize Wi-Fi. On Debian 13 for the DM250, the SD card, the internal memory and Wi-Fi share one DMA controller, and a fault there can freeze all three at once. This step turns off Wi-Fi power saving, enables the hardware watchdog, and switches Wi-Fi from DMA to PIO.
-   - The PIO change rewrites 1 MiB on the SD card. It works only with the ekesete.net Debian 13 image for the D250. If the data on your card is different, it does nothing.
-   - Before writing, it saves the original 1 MiB. To undo: `sudo sh scripts/pomera/pomera_dma_pio.sh restore`.
-   - `sudo make install` asks once more before it writes to the card.
-   - Battery life gets slightly shorter, and Wi-Fi may be slower. A reboot is needed.
-3. **Only on a Pomera DM250**: mount the internal memory at `/mnt/pomera-internal`. Choose read-only (default), read-write, or no mount. If the location is not found, the question is skipped and the previous setting stays. To stop mounting it, run `sudo sh scripts/pomera/pomera_mount_internal.sh unpersist`.
+2. **Only on a Pomera DM250 with pomera-kernel**: Wi-Fi power saving (on by default). Answering no turns it off (it writes `/etc/NetworkManager/conf.d/90-pomera-wifi-powersave.conf`). To undo: `sudo sh scripts/pomera/pomera_wifi_ps.sh on`.
+3. **Only on a Pomera DM250 with pomera-kernel**: mount the internal memory at `/mnt/pomera-internal`. Choose read-only (default), read-write, or no mount. If the location is not found, the question is skipped and the previous setting stays. To stop mounting it, run `sudo sh scripts/pomera/pomera_mount_internal.sh unpersist`.
    - If you choose read-write, setup explains the risks and asks again. A file being written when the Pomera freezes may not be recoverable.
    - On boot, if the dirty flag is set, `fsck.fat -n` from `dosfstools` checks the memory without writing. It does not repair it automatically. If a problem is found, the memory is mounted read-only and you are notified at login and when FDTP starts.
+4. **Only on a Pomera DM250 with pomera-kernel**: when `/etc/adjtime` says local time (LOCAL), whether to read the hardware clock as UTC.
 
-4. **Only on a Pomera DM250**: improve charging through a powered PD hub (enabled by default). It raises a USB input limit below 2 A to 2 A, uses about 4% CPU, and optionally uses `python3-libgpiod` for the charging LED. To undo: `sudo sh scripts/pomera/pomera_pdcharge.sh remove`. Checked on the ekesete.net D250 Debian 13.7 image (kernel `6.18.41-g653d8276acb7`); a newer image may no longer need it or may not fit, so after updating, first check charging without pdcharge (it warns on another kernel).
-
-5. **Only on a Pomera DM250**: Mitigate CVE-2026-98432 (enabled by default). To avoid Linux IPv4 TCP using freed memory on a SYN with IP options, nftables drops IPv4 TCP packets carrying IP options. Normal traffic never has them; RTP-MIDI, mDNS, LocalSend and ssh are unaffected. IGMP is allowed. The question is asked only for an affected DM250 kernel. It installs the nftables package if missing and adds a separate file, keeping existing rules. Answering no removes an earlier setting. Check with `sudo sh scripts/pomera/pomera_cve_2026_98432.sh status`; undo with `sudo sh scripts/pomera/pomera_cve_2026_98432.sh remove`. It is no longer needed once this image's kernel reaches `6.18.56` or newer. Debian's own kernels are fixed by `apt upgrade`; the image author's kernel has no package, so apt cannot fix it.
+On a Pomera DM250 with another kernel (ichinomoto's image), no Pomera questions are asked (see "On a Pomera DM250, the SD image is recommended" above).
 
 Options: `--yes` (take the defaults), `--lang=ja|en|auto`, `--prefix=DIR` (default `/usr/local`), `--no-pomera` (skip the Pomera questions). `sudo make uninstall` does not undo the Pomera settings; it prints how to undo them.
 
@@ -186,7 +190,7 @@ FDTP has been tested only on the Japanese Pomera DM250 and on PCs.
 - **Pomera DM250US** (US model): not tested. Its keyboard is a US layout and the arrow keys are arranged differently. We have not checked whether Alt and the right Shift come from the same device (gpio-keys), or whether the internal memory is in the same place.
 - **Pomera DM200**: not tested. It has the same SoC (Rockchip RK3128) and a 1024x600 screen, but we do not know whether a Debian 13 image for it gives DRM/KMS, and it has only 512 MB of memory. `./configure` asks the Pomera questions only on a DM250.
 - **Raspberry Pi and other machines** with Debian 13 and DRM/KMS: expected to work, but not tested on real hardware.
-- The Wi-Fi PIO change is limited to an SD card made from the ekesete.net Debian 13 image for the D250.
+- On the Pomera DM250, FDTP is tested with the own SD image (pomera-kernel). Tests on the kernel of ichinomoto's image ended with 1.18.
 
 FDTP comes with no warranty, as stated in sections 15 and 16 of the AGPL. If something does not work on your machine, you are welcome to fix it in your own copy.
 

@@ -75,10 +75,10 @@ int main(void)
         rmp_uri_free_paths(p, n);
     }
     /* Hosts: empty, localhost, this host's name; another host is left out. */
-    n = parse("file://localhost/a\r\nfile://iris/b\r\nfile://other/c\r\nfile:/d\r\n", "iris", &p);
+    n = parse("file://localhost/a\r\nfile://host1/b\r\nfile://other/c\r\nfile:/d\r\n", "host1", &p);
     CHECK(n == 3 && !strcmp(p[0], "/a") && !strcmp(p[1], "/b") && !strcmp(p[2], "/d"));
     rmp_uri_free_paths(p, n);
-    n = parse("file://iris/b\r\n", NULL, &p);
+    n = parse("file://host1/b\r\n", NULL, &p);
     CHECK(n == 0 && !p);
     /* Not local files, or broken: another scheme, %00, a bad or cut %, no
      * path, a relative path. The good one between them stays. */

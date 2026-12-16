@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # make install / make uninstall for those who build from the source
 # (docs/FDTP_CONFIGURE.md). ./configure writes config.mk next to Makefile:
-# PREFIX, FDTP_LANGUAGE, POMERA_STABILITY, POMERA_INTERNAL, HAVE_* and,
+# PREFIX, FDTP_LANGUAGE, POMERA_* (the Pomera answers), HAVE_* and,
 # without libuim, NOVEL_IME = ime_none (this file comes before mk/novel.mk,
 # whose NOVEL_IME ?= then keeps it). Without config.mk the build is as
 # before. Cross builds (CROSS=, tools/deploy.sh) never read it.
@@ -23,12 +23,11 @@ endif
 PREFIX ?= /usr/local
 DESTDIR ?=
 FDTPRC ?= /etc/fdtprc
+# POMERA_STABILITY, POMERA_PDCHARGE, POMERA_CVE and POMERA_CLEAN_OLD of a
+# config.mk from FDTP 1.18 or earlier are not used (those workarounds stay
+# frozen in 1.18).
 POMERA_DICT ?= keep
-POMERA_STABILITY ?= no
-POMERA_PDCHARGE ?= keep
-POMERA_CVE ?= keep
 POMERA_WIFI_PS ?= keep
-POMERA_CLEAN_OLD ?= keep
 POMERA_RTC ?= keep
 POMERA_KERNEL_APT ?= keep
 POMERA_INTERNAL_RO ?= no
@@ -91,8 +90,8 @@ install: $(INSTALL_EXE) $$(LOCALSEND_EXE) $$(DICT_EXE)
 		fi; \
 		chmod 644 "$$f"; echo "$$f: LANGUAGE=$(FDTP_LANGUAGE)"; \
 	fi
-	@if [ -z "$(DESTDIR)" ] && { [ "$(POMERA_DICT)" = yes ] || [ "$(POMERA_DICT)" = no ] || [ "$(POMERA_KERNEL_APT)" = yes ] || [ "$(POMERA_KERNEL_APT)" = source ] || [ "$(POMERA_WIFI_PS)" = off ] || [ "$(POMERA_WIFI_PS)" = on ] || [ "$(POMERA_CLEAN_OLD)" = yes ] || [ "$(POMERA_RTC)" = yes ] || [ "$(POMERA_CVE)" = yes ] || [ "$(POMERA_PDCHARGE)" = yes ] || [ "$(POMERA_CVE)" = no ] || [ "$(POMERA_PDCHARGE)" = no ] || [ "$(POMERA_STABILITY)" = yes ] || { [ "$(POMERA_INTERNAL)" = ro ] || [ "$(POMERA_INTERNAL)" = rw ] || [ "$(POMERA_INTERNAL)" = no ]; }; }; then \
-		FDTP_DICT_BIN="$(if $(DICT_EXE),$(BINDIR)/fdtp-dict)" POMERA_DICT="$(POMERA_DICT)" POMERA_KERNEL_APT="$(POMERA_KERNEL_APT)" POMERA_WIFI_PS="$(POMERA_WIFI_PS)" POMERA_CLEAN_OLD="$(POMERA_CLEAN_OLD)" POMERA_RTC="$(POMERA_RTC)" POMERA_CVE="$(POMERA_CVE)" POMERA_PDCHARGE="$(POMERA_PDCHARGE)" POMERA_STABILITY="$(POMERA_STABILITY)" POMERA_INTERNAL="$(POMERA_INTERNAL)" FDTP_MSG_LANG="$(INSTALL_MSG_LANG)" \
+	@if [ -z "$(DESTDIR)" ] && { [ "$(POMERA_DICT)" = yes ] || [ "$(POMERA_DICT)" = no ] || [ "$(POMERA_KERNEL_APT)" = yes ] || [ "$(POMERA_KERNEL_APT)" = source ] || [ "$(POMERA_WIFI_PS)" = off ] || [ "$(POMERA_WIFI_PS)" = on ] || [ "$(POMERA_RTC)" = yes ] || { [ "$(POMERA_INTERNAL)" = ro ] || [ "$(POMERA_INTERNAL)" = rw ] || [ "$(POMERA_INTERNAL)" = no ]; }; }; then \
+		FDTP_DICT_BIN="$(if $(DICT_EXE),$(BINDIR)/fdtp-dict)" POMERA_DICT="$(POMERA_DICT)" POMERA_KERNEL_APT="$(POMERA_KERNEL_APT)" POMERA_WIFI_PS="$(POMERA_WIFI_PS)" POMERA_RTC="$(POMERA_RTC)" POMERA_INTERNAL="$(POMERA_INTERNAL)" FDTP_MSG_LANG="$(INSTALL_MSG_LANG)" \
 			sh "$(POMERA_SCRIPTS)/install_pomera.sh"; \
 	fi
 	@echo "installed: $(BINDIR)/fdtp$(if $(DESTDIR), (under $(DESTDIR)))"
@@ -109,16 +108,11 @@ uninstall:
 			rm -f "$$f" && echo "removed $$f"; \
 		else echo "$$f is kept (it has settings of its own)"; fi; \
 	fi
-	@if [ "$(POMERA_DICT)" = yes ] || [ "$(POMERA_CVE)" = yes ] || [ "$(POMERA_PDCHARGE)" = yes ] || [ "$(POMERA_STABILITY)" = yes ] || { [ "$(POMERA_INTERNAL)" = ro ] || [ "$(POMERA_INTERNAL)" = rw ]; }; then \
+	@if [ "$(POMERA_DICT)" = yes ] || [ "$(POMERA_WIFI_PS)" = off ] || { [ "$(POMERA_INTERNAL)" = ro ] || [ "$(POMERA_INTERNAL)" = rw ]; }; then \
 		echo "The Pomera settings are not undone. To undo them:"; \
-		if [ "$(POMERA_STABILITY)" = yes ]; then \
-			echo "  sudo sh $(POMERA_SCRIPTS)/pomera_stability.sh remove"; \
-			echo "  sudo sh $(POMERA_SCRIPTS)/pomera_dma_pio.sh restore     (if the SD was rewritten)"; \
-		fi; \
+		if [ "$(POMERA_WIFI_PS)" = off ]; then echo "  sudo sh $(POMERA_SCRIPTS)/pomera_wifi_ps.sh on"; fi; \
 		if { [ "$(POMERA_INTERNAL)" = ro ] || [ "$(POMERA_INTERNAL)" = rw ]; }; then echo "  sudo sh $(POMERA_SCRIPTS)/pomera_mount_internal.sh unpersist"; fi; \
 		if [ "$(POMERA_DICT)" = yes ]; then echo "  sudo sh $(POMERA_SCRIPTS)/pomera_mount_dict.sh unpersist"; fi; \
-		if [ "$(POMERA_PDCHARGE)" = yes ]; then echo "  sudo sh $(POMERA_SCRIPTS)/pomera_pdcharge.sh remove"; fi; \
-		if [ "$(POMERA_CVE)" = yes ]; then echo "  sudo sh $(POMERA_SCRIPTS)/pomera_cve_2026_98432.sh remove"; fi; \
 		echo "and reboot."; \
 	fi
 endif

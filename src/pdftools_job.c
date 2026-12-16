@@ -325,7 +325,13 @@ static void work(PdfJob *j)
     }
     case JOB_PAGES:
         snprintf(j->what, sizeof(j->what), T("ページを並べ中 %s"), base_of(j->sources[0]));
+        /* MuPDF 1.26 added the structure tree argument (Debian 14 has 1.28).
+         * KEEP is what 1.25 (Debian 13) did: it left the tree as it was. */
+#if FZ_VERSION_MAJOR > 1 || (FZ_VERSION_MAJOR == 1 && FZ_VERSION_MINOR >= 26)
+        pdf_rearrange_pages(ctx, j->src, (int)j->page_count, j->pages, PDF_CLEAN_STRUCTURE_KEEP);
+#else
         pdf_rearrange_pages(ctx, j->src, (int)j->page_count, j->pages);
+#endif
         ++j->done; j->stage = STAGE_SAVE;
         return;
     case JOB_ROTATE:

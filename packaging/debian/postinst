@@ -1,17 +1,29 @@
 #!/bin/sh
-# The .deb's postinst: on a Pomera DM250, the first install tells about
-# fdtp-pomera-setup. It never runs it (the settings ask questions and one
-# rewrites the SD). Icons and the menu entry are refreshed by the dpkg
-# triggers of hicolor-icon-theme and desktop-file-utils.
+# The .deb's postinst: on a Pomera DM250 it never changes a setting (the
+# settings ask questions); it only tells:
+#  - on the first install, about fdtp-pomera-setup;
+#  - on a kernel that is not pomera-kernel (ichinomoto's image), on install
+#    and on every upgrade, that its workarounds stay frozen in FDTP 1.18;
+#  - when files of the 1.18 workarounds are left, which and how to remove
+#    them (1.19 has no scripts for that).
+# The own SD image (pomera-kernel, FDTP already set up) shows nothing on an
+# upgrade. Icons and the menu entry are refreshed by the dpkg triggers of
+# hicolor-icon-theme and desktop-file-utils.
 set -e
 Q=/usr/share/fdtp/pomera/pomera_questions.sh
-if [ "$1" = configure ] && [ -z "${2:-}" ] && [ -f "$Q" ]; then
+if [ "$1" = configure ] && [ -f "$Q" ]; then
+	PDIR=/usr/share/fdtp/pomera
 	. "$Q"
 	if is_dm250 /proc/device-tree; then
 		msg_init
-		say "Pomera DM250 の設定（pomera-kernel、Wi-Fi、内蔵文書、PD ハブ経由の充電、脆弱性の対策、内蔵時計）は、使うなら次で行います:" \
-			"The Pomera DM250 settings (pomera-kernel, Wi-Fi, internal documents, PD hub charging, vulnerability mitigation, the hardware clock), if you want them:"
-		echo "  sudo fdtp-pomera-setup"
+		if ! own_kernel; then
+			legacy_notice
+		elif [ -z "${2:-}" ]; then
+			say "Pomera DM250 の設定（Wi-Fi の省電力、内蔵文書、純正の辞書、内蔵時計）は、使うなら次で行います:" \
+				"The Pomera DM250 settings (Wi-Fi power saving, internal documents, the stock dictionaries, the hardware clock), if you want them:"
+			echo "  sudo fdtp-pomera-setup"
+		fi
+		legacy_leftovers
 	fi
 fi
 exit 0
