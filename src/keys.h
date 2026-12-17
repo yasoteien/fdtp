@@ -7,7 +7,8 @@
 #include <stdint.h>
 enum { KCHAR, KUP, KDOWN, KLEFT, KRIGHT, KPGUP, KPGDN, KHOME, KEND,
        KINS, KDEL, KBS, KRET, KTAB, KESC, KF1, KF2, KF3, KF4, KF5, KF6,
-       KF7, KF8, KF9, KF10, KF11, KF12 };
+       KF7, KF8, KF9, KF10, KF11, KF12,
+       KMENU /* the menu key (evdev KEY_COMPOSE 127, KEY_MENU 139; X11's Menu); "MENU" */ };
 enum { MOD_SHIFT=1, MOD_CTRL=2, MOD_ALT=4 };
 typedef struct { int key; uint32_t ch; int mods; } Key;
 /* evdev numeric codes, independent of Linux headers; Caps Lock ignored. */

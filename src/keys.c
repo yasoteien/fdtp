@@ -34,7 +34,8 @@ int keys_evdev(int code, int mods, Key *out)
     static const struct { int code, key; } special[] = {
         {1,KESC},{14,KBS},{15,KTAB},{28,KRET},{96,KRET},
         {102,KHOME},{103,KUP},{104,KPGUP},{105,KLEFT},{106,KRIGHT},
-        {107,KEND},{108,KDOWN},{109,KPGDN},{110,KINS},{111,KDEL}
+        {107,KEND},{108,KDOWN},{109,KPGDN},{110,KINS},{111,KDEL},
+        {127,KMENU},{139,KMENU}
     };
     if (!out) return 0;
     mods &= MOD_SHIFT | MOD_CTRL | MOD_ALT;
@@ -96,7 +97,7 @@ int keys_parse(const char *token, Key *out)
         {"UP",KUP},{"DOWN",KDOWN},{"LEFT",KLEFT},{"RIGHT",KRIGHT},
         {"PGUP",KPGUP},{"PGDN",KPGDN},{"HOME",KHOME},{"END",KEND},
         {"INS",KINS},{"DEL",KDEL},{"BS",KBS},{"RET",KRET},
-        {"TAB",KTAB},{"ESC",KESC}
+        {"TAB",KTAB},{"ESC",KESC},{"MENU",KMENU}
     };
     int mods = 0;
     if (!token || !out) return 0;

@@ -95,7 +95,7 @@ static void key_label(const Key *k, char *out, size_t size)
 {
     static const char *const names[] = {
         [KUP]="↑",[KDOWN]="↓",[KLEFT]="←",[KRIGHT]="→",[KPGUP]="PgUp",[KPGDN]="PgDn",[KHOME]="Home",[KEND]="End",
-        [KINS]="Ins",[KDEL]="Del",[KBS]="BS",[KRET]="Enter",[KTAB]="Tab",[KESC]="Esc"
+        [KINS]="Ins",[KDEL]="Del",[KBS]="BS",[KRET]="Enter",[KTAB]="Tab",[KESC]="Esc",[KMENU]="Menu"
     };
     char base[16] = "";
     if (k->key == KCHAR) {

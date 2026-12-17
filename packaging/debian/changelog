@@ -1,3 +1,30 @@
+fdtp (1.20-1) trixie; urgency=medium
+
+  * Book mode: C-b in the filer opens a text or Markdown file, a Kakuyomu
+    export zip or a Pomera diary directory as a book, laid out like a
+    printed book in vertical (or horizontal) text: a cover, the title page,
+    two-page spreads, a scrolling table of contents, a key guide, ruby,
+    frontispieces and illustrations, bookmarks, and the place last read.
+    It reads Markdown with a YAML front matter (title, author,
+    cover-image), the posting sites' ruby and front matter, Aozora Bunko
+    notes and CriticMarkup.
+  * C-j in the filer opens the Pomera's own diary (Pomera_memo): one book
+    a year, a bookshelf of the years, and a month's calendar as the
+    contents.
+  * In a book, x exports the whole book to a vertical Word document for
+    publishers (with the same formatting as the novel editor's F2), or a
+    Kakuyomu zip or a diary to one Markdown file.
+  * The book mode draws text with FreeType and HarfBuzz (new build
+    dependencies libfreetype-dev and libharfbuzz-dev) in Noto Serif CJK JP
+    (Recommends: fonts-noto-cjk).
+  * The book mode's pictures (paper, cover, bookmarks) are installed in
+    /usr/share/fdtp/book. They may be used only as part of FDTP.
+  * New settings: BOOK_FONT, BOOK_DRAFTS and BOOK_SIZE.
+  * The user manual has a new chapter 7 on the book mode; the chapters
+    after it move down by one.
+
+ -- yasoteien <263659156+yasoteien@users.noreply.github.com>  Thu, 17 Dec 2026 12:00:00 +0900
+
 fdtp (1.19-1) trixie; urgency=medium
 
   * Pomera DM250: only pomera-kernel (the kernel of the own SD image) is

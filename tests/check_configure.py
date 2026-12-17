@@ -97,7 +97,7 @@ class Machine:
                     f.write(value)
 
     def configure(self, *args, uname="Linux", uid="1000", probe=None, tty=None, stdin="", lang=None, term=None,
-                  pc="libdrm gbm egl glesv2 xcb libjpeg libpng libwebp zlib expat",
+                  pc="libdrm gbm egl glesv2 xcb libjpeg libpng libwebp zlib expat freetype2 harfbuzz",
                   libs="gif mupdf uim uim-scm", shell="sh", heif="yes", apt=None, brew=None, ownkernel="no", adjtime=None, wifi_default=None, kernel_root=None, dict_probe="exit 1", legacy_root=None):
         if os.path.exists(self.out):
             os.remove(self.out)
@@ -164,7 +164,7 @@ def test_deps_cover_makefiles():
     # -lNAME that a pkg-config module stands for (the Mac branches name the
     # libraries directly); libm and libdl are libc's.
     alias = {"-ljpeg": "libjpeg", "-lpng": "libpng", "-lwebp": "libwebp", "-lz": "zlib", "-lexpat": "expat",
-             "-lssl": "openssl", "-lcrypto": "openssl"}
+             "-lssl": "openssl", "-lcrypto": "openssl", "-lfreetype": "freetype2", "-lharfbuzz": "harfbuzz"}
     for u in sorted(used):
         if u in ("-lm", "-ldl") or u.startswith("$"):
             continue
@@ -202,16 +202,16 @@ def test_linux_deps(m):
     check(mk and mk["HAVE_XCB"] == "yes" and mk["HAVE_UIM"] == "yes" and "NOVEL_IME" not in mk and mk["PREFIX"] == "/usr",
           "all found: config.mk %s" % mk)
     check("Wi-Fi" not in text, "not a DM250 but the Pomera questions came")
-    code, text, mk = m.configure("--yes", pc="gbm egl glesv2 xcb libjpeg libpng libwebp zlib expat", libs="gif uim uim-scm")
+    code, text, mk = m.configure("--yes", pc="gbm egl glesv2 xcb libjpeg libpng libwebp zlib expat freetype2 harfbuzz", libs="gif uim uim-scm")
     check(code == 1 and mk is None, "missing libdrm and libmupdf did not stop: %s" % text)
     check("sudo apt install libdrm-dev libmupdf-dev" in text, "missing: apt line wrong: " + text)
-    code, text, mk = m.configure("--yes", libs="gif mupdf", pc="libdrm gbm egl glesv2 libjpeg libpng libwebp zlib expat")
+    code, text, mk = m.configure("--yes", libs="gif mupdf", pc="libdrm gbm egl glesv2 libjpeg libpng libwebp zlib expat freetype2 harfbuzz")
     check(code == 0 and mk and mk["HAVE_UIM"] == "no" and mk.get("NOVEL_IME") == "ime_none" and mk["HAVE_XCB"] == "no",
           "optional uim and xcb missing: %s %s" % (mk, text))
     check("libuim-dev" in text and "libxcb1-dev" in text, "optional ones missing: no warning")
     code, text, mk = m.configure("--yes", libs="gif mupdf uim")
     check(mk and mk["HAVE_UIM"] == "no" and mk.get("NOVEL_IME") == "ime_none", "uim without uim-scm counted as found")
-    code, text, mk = m.configure("--yes", pc="libdrm gbm egl glesv2 libjpeg libpng libwebp zlib expat")
+    code, text, mk = m.configure("--yes", pc="libdrm gbm egl glesv2 libjpeg libpng libwebp zlib expat freetype2 harfbuzz")
     check(code == 0, "without xcb: " + text)
     env = base_env(FDTP_CONFIG_MK=m.out, FDTP_CONFIGURE_UNAME="Linux", FDTP_CONFIGURE_DT=m.dt, CC=m.cc,
                    PKG_CONFIG="no-such-pkg-config-fdtp")

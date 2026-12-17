@@ -38,12 +38,19 @@ typedef struct {
     int undo_levels;
     /* LANGUAGE: auto / ja / en (resolved by config.c). */
     char language[5];
+    /* The book mode (bookview.c): BOOK_FONT, a font file tried before the
+     * search (book_font.h; empty: the search only), BOOK_DRAFTS (Kakuyomu's
+     * draft episodes in the book) and BOOK_SIZE (16 .. 24, default 20). */
+    char book_font[256];
+    int book_drafts, book_size;
+    char book_episode_mark[64];   /* BOOK_EPISODE_MARK (config_state.h) */
 } AppSettings;
 #define APP_AWAKE_DEFAULT 15
 #define APP_SPLIT_DEFAULT_KB (10 * 1024)
 /* 1 KB .. 1023 MB: no GB pieces (item 37). */
 #define APP_SPLIT_MAX_KB (1023 * 1024)
 #define APP_UNDO_DEFAULT 100
+#define APP_BOOK_SIZE_DEFAULT 20
 /* Item 28: the keep-awake repaints come this often (the Pomera's GPU sleeps
  * after 0.2 s, its vblank interrupt after a few seconds without use). */
 #define APP_AWAKE_PERIOD 0.15

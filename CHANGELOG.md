@@ -4,6 +4,22 @@ All notable changes to FDTP are recorded in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions have two decimal places (0.01, 0.02, ... 1.00); they do not follow Semantic Versioning.
 
+## [1.20] - 2026-12-17
+
+### Added
+
+- Book mode: `Ctrl+b` in the filer opens a text or Markdown file, a Kakuyomu export zip or a Pomera diary directory as a book, laid out like a printed book in vertical text (`Ctrl+t` for horizontal): a cover, the title page, two-page spreads, a scrolling table of contents, a key guide, the page number and the font size on the right. The arrows turn the page the way the hand turns it (vertical: → is next; horizontal: ← is next); ↑ ↓ go to the previous and next episode; `b` puts in a bookmark (five a book); `h` shows all the keys and the formats. The place last read, the bookmarks, the direction and the font size are kept for each book (500 books, `~/.fdtp/book-state`).
+- The formats: Markdown with a YAML front matter (`title`, `author`, `cover-image`), the posting sites' ruby, emphasis dots and front matter (【作品タイトル】 and so on), Kakuyomu's export zip as it is (episodes, chapters, the book's colour; draft episodes included; `BOOK_DRAFTS=0` leaves them out), common Aozora Bunko notes, CriticMarkup insertions and deletions, and illustrations written as `![caption](path)` (`"見開き"` for a two-page frontispiece). Pictures before the first chapter are frontispieces, laid out as in a light novel.
+- The Pomera's diary: `Ctrl+j` in the filer opens the stock diary (`Pomera_memo` on the internal memory) at once. Each year is one book, the years stand on a bookshelf, the contents are a month's calendar, and `g` goes to a date. A copy of the whole `Pomera_memo` folder opens the same way with `Ctrl+b`, so a backed-up diary can be read anywhere.
+- Export from a book (`x`): the whole book to a vertical Word document for publishers (with the novel editor's formatting), or a Kakuyomu zip or a diary to one Markdown file that keeps the episode data in comments.
+- Settings: `BOOK_FONT`, `BOOK_DRAFTS`, `BOOK_SIZE`. Filer commands `OPEN_BOOK` and `OPEN_DIARY` for `bind`.
+- The user manual: a new chapter 7 on the book mode, with its limits; the chapters after it move down by one (8 to 12).
+
+### Changed
+
+- Build dependencies: FreeType and HarfBuzz (`libfreetype-dev`, `libharfbuzz-dev`). The .deb recommends `fonts-noto-cjk` (the book mode's font, Noto Serif CJK JP); without it the book mode says the font is missing and does not open.
+- The book mode's pictures (paper, cover, bookmarks) are in `data/book/art` and are installed in `/usr/share/fdtp/book`. They may be used only as part of FDTP (NOTICE.md).
+
 ## [1.19] - 2026-12-16
 
 ### Changed

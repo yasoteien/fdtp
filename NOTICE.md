@@ -11,8 +11,15 @@ Pomera 用の armhf の .deb には、`fdtp-dict`（ポメラ本体に入って�
 | 物 | 場所 | 許諾 |
 |---|---|---|
 | 東雲フォント（shnm8x16a・shnm8x16r・shnmk16・shnmk12・shnm6x12a） | `data/fonts/` | Public Domain（作者が権利を行使しないと宣言）。Debian の xfonts-shinonome の copyright を `data/fonts/COPYRIGHT.xfonts-shinonome` に同梱 |
+| 装丁本モードの画像（紙・表紙・栞） | `data/book/art/` | 使用・再配布は FDTP の一部として使用・再配布する場合に限る（下の節） |
 
 アイコン（`data/icons/`）は `tools/gen_icon.py` が描いた物で、FDTP と同じ許諾です。
+
+## 装丁本モードの画像（`data/book/art/`）
+
+`data/book/art/` の画像（紙・表紙・栞）は、作者が FDTP のために用意した物です。.deb では `/usr/share/fdtp/book/` にインストールされます。この画像は AGPL の対象ではなく、使用・再配布は FDTP の一部として使用・再配布する場合に限ります。FDTP から切り離して、ほかのソフト・文書・作品などに使う事はできません。
+
+The pictures in `data/book/art/` (paper, cover and bookmarks), installed in `/usr/share/fdtp/book/` by the .deb, were prepared by the author for FDTP. They are not covered by the AGPL. They may be used and redistributed only as part of FDTP, and may not be used apart from FDTP, in other software, documents or works.
 
 ## ビルド時・実行時に使うライブラリとコマンド
 
@@ -29,6 +36,9 @@ Pomera 用の armhf の .deb には、`fdtp-dict`（ポメラ本体に入って�
 | libjpeg-turbo・libpng・giflib・libwebp | 画像 | BSD 系・libpng・MIT・BSD |
 | libheif・libde265（任意） | HEIC（iPhone の写真）。組み立てにはつながず、開く時に読むだけ（dlopen）。HEVC を解くコードは FDTP に含まない | LGPL-3.0-or-later |
 | uim（libuim） | 日本語入力 | BSD-3-Clause（一部 GPL・LGPL の部分あり） |
+| FreeType（libfreetype） | 装丁本モードの文字の描画 | FreeType License（FTL）または GPL-2.0（どちらかを選択） |
+| HarfBuzz（libharfbuzz） | 装丁本モードの文字の組版（テキストシェイピング。縦書きの字形） | MIT |
+| Noto Serif CJK（fonts-noto-cjk） | 装丁本モードのフォント（実行時に読み込むのみ。同梱しない） | SIL Open Font License 1.1 |
 | libdrm・Mesa（GBM・EGL・GLES2）・libxcb | 画面 | MIT 系 |
 | lhasa | LHa の解凍 | ISC |
 | zip・unzip（Info-ZIP） | zip の圧縮・解凍 | Info-ZIP License（BSD 系） |

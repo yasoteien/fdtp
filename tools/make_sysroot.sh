@@ -29,7 +29,7 @@ ROOT=${1:-$HOME/work/sysroot-$ARCH$(if [ "$DEB" = 1 ]; then echo -deb; fi)}
 DEBS=$ROOT/debs
 mkdir -p "$DEBS"
 PKGS=(
-	libmupdf-dev libmupdf25.1 libfreetype-dev libfreetype6
+	libmupdf-dev libmupdf25.1 libfreetype-dev libfreetype6 libharfbuzz-dev
 	libzip-dev libzip5 zlib1g-dev
 	libexpat1-dev libexpat1
 	libssl-dev libssl3t64

@@ -42,3 +42,7 @@ docx・xlsx の Ctrl+z・Ctrl+y で戻せる段数（1〜1000。既定 100）	do
 記号だけの行は区切り（前後に空行）	Blank lines around symbol-only scene breaks
 Web 形式の空行を除く（原稿形式に）	Remove Web-format blank lines (manuscript form)
 Mac で公式の LocalSend とぶつかった時: ask（聞く）/ fdtm（常に FDTM）/ official（常に公式）。RET で切替	On a Mac, when the official LocalSend app is in the way: ask / fdtm (always FDTM) / official (always it). RET switches
+装丁本モードのフォントのファイル（空なら fonts-noto-cjk の Noto Serif CJK）	The book mode's font file (empty: Noto Serif CJK from fonts-noto-cjk)
+1 = カクヨムの zip の下書きの話も本に入れる	1 = put the draft episodes of a Kakuyomu zip in the book too
+装丁本モードの字の大きさの既定（16〜24 の偶数。既定 20）	The book mode's default font size (an even number, 16 to 24; default 20)
+カクヨムの zip を出版社向けの Word にする時の話の区切り（既定 ◇。TITLE = 話の題を残す、空 = 空行だけ）	The line between episodes when a Kakuyomu zip goes to the publisher's Word (default ◇; TITLE keeps the episode titles; empty: a blank line)

@@ -11,6 +11,9 @@
 #   ~/bin/fdtp             link to ~/.fdtp/bin/fdtp (~/bin is on the PATH)
 #   ~/.local/share/applications/fdtp.desktop, ~/.local/share/icons/hicolor/
 #                          NxN/apps/fdtp.png   Xfce's menu entry and icon
+#   ~/.fdtp/share/fdtp/book/*.rgba   the book mode's pictures (book_art.c
+#                          looks there, beside ~/.fdtp/bin/fdtp, unless
+#                          /usr/share/fdtp/book of an installed .deb exists)
 # Does not start the app.
 #   deploy.sh [-j JOBS]
 # ssh names: FDTP_BUILD_HOST (default build-host) and FDTP_POMERA_HOST
@@ -37,8 +40,8 @@ SYSROOT='~/work/sysroot-armhf'
 cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 # The private tree (fdtp/ beside port/app/platform/) or the public copy
 # (tools/make_public.sh: the app at the top, data/icons).
-if [ -f fdtp/Makefile ]; then APP=fdtp SEND="fdtp port/app/platform" ICONS=fdtp/icons
-else APP=. SEND=. ICONS=data/icons
+if [ -f fdtp/Makefile ]; then APP=fdtp SEND="fdtp port/app/platform" ICONS=fdtp/icons BOOK_ART=fdtp/book/art
+else APP=. SEND=. ICONS=data/icons BOOK_ART=data/book/art
 fi
 
 echo "== send $SEND to $BUILD_HOST:$BUILD_DIR"
@@ -78,6 +81,8 @@ for f in $LIBS; do mv "$DIST/$f" "$DIST/lib/"; done
 mkdir -p "$DIST/share"
 python3 $APP/tools/gen_icon.py --png-dir "$DIST/share"
 cp $ICONS/fdtp.desktop "$DIST/share/"
+mkdir -p "$DIST/share/fdtp/book"
+cp "$BOOK_ART"/*.rgba "$DIST/share/fdtp/book/"
 rsync -rltp -c --partial --bwlimit="${RATE_KB:-200}" \
 	"$DIST/" "$POMERA_HOST:.fdtp/"
 ssh "$POMERA_HOST" 'set -e; d=$HOME/.fdtp; mkdir -p $HOME/bin; rm -rf $d/stage

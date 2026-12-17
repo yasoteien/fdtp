@@ -15,6 +15,7 @@
 #include "i18n.h"
 #include "launcher.h"
 #include "noveledit.h"
+#include "bookview.h"
 #include "sysinfo.h"
 #include "splitjoin.h"
 #include "pdftools.h"
@@ -542,6 +543,38 @@ void filer_command(Screen *s,App *a,const char *id)
             if(!path) app_notice(a,T("メモリが足りません"));
             else { Screen *ed=noveledit_create(a,path); if(ed && app_push(a,ed)<0 && ed->destroy) ed->destroy(ed); }
             free(path);
+        }
+    }
+    else if(IS(OPEN_BOOK)) {
+        /* The book mode (docs/FDTP_装丁本_設計.md 7): the entry under the
+         * cursor (a text or Markdown file, a Kakuyomu zip, a diary
+         * directory); on "..", the directory shown (inside Pomera_memo). */
+        char *path=e && strcmp(e->name,"..") ? join(w->list.path,e->name) : strdup(w->list.path);
+        if(!path) app_notice(a,T("メモリが足りません"));
+        else { Screen *b=bookview_create(a,path); if(b && app_push(a,b)<0 && b->destroy) b->destroy(b); }
+        free(path);
+    }
+    else if(IS(OPEN_DIARY)) {
+        /* C-j: the Pomera's diary at once, wherever the filer is (its place
+         * is fixed: the stock OS's Pomera_memo; FDTP_DIARY_DIR for tests).
+         * No diary yet opens the book that tells how to write one. */
+        const char *dir=getenv("FDTP_DIARY_DIR");
+        struct stat in,up;
+        /* The internal memory not mounted (/mnt/pomera-internal missing or
+         * on the same device as /mnt): say so, rather than opening the
+         * "no diary yet" book (2026-12-17, the user). */
+        if(!(dir&&*dir) && (stat("/mnt/pomera-internal",&in) || stat("/mnt",&up) || in.st_dev==up.st_dev)) {
+            const char *names[]={T("状態"),T("つなぐには"),T("写した日記")};
+            const char *values[]={
+                T("ポメラの内蔵メモリがつながっていません（/mnt/pomera-internal）"),
+                T("Pomera の SD イメージは起動時に自動でつなぎます。手でつなぐ時は sudo sh /usr/local/lib/pomera-internal/pomera_mount_internal.sh mount"),
+                T("Pomera_memo を写したフォルダは、そのフォルダにカーソルを合わせて C-b で開けます"),
+            };
+            widgets_info(&a->widgets,T("ポメラの日記"),names,values,3);
+            a->changed=1;
+        } else {
+            Screen *b=bookview_create(a,dir&&*dir?dir:"/mnt/pomera-internal/Pomera_memo");
+            if(b && app_push(a,b)<0 && b->destroy) b->destroy(b);
         }
     }
     else if(IS(PLAY_MIDI)) {

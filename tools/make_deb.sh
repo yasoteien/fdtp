@@ -29,7 +29,8 @@
 # when built, see below); /usr/share/applications/fdtp.desktop;
 # /usr/share/icons/hicolor/NxN/apps/fdtp.png; /usr/share/doc/fdtp/ (README,
 # NOTICE, copyright with the AGPL text, changelog.Debian.gz, the manual's
-# PDFs when there are any); /usr/share/fdtp/pomera/ (the Pomera scripts) and
+# PDFs when there are any); /usr/share/fdtp/book/ (the book mode's
+# pictures); /usr/share/fdtp/pomera/ (the Pomera scripts) and
 # /usr/sbin/fdtp-pomera-setup (pomera/pomera_setup.sh).
 # This file is part of FDTP (File & Directory Tool for Pomera).
 # SPDX-FileCopyrightText: 2026 yasoteien
@@ -218,6 +219,14 @@ for f in "$PDIR"/*.sh "$PDIR"/*.py "$PDIR"/*.service "$PDIR"/*.asc; do
 	inst "$m" "$f" "/usr/share/fdtp/pomera/$b"
 done
 inst 755 "$PDIR/pomera_setup.sh" /usr/sbin/fdtp-pomera-setup
+# The book mode's pictures (book/art, made by tools/gen_book_art.py): where
+# book_art.c looks first.
+ART=$(first "$APP/data/book/art" "$APP/book/art")
+[ -n "$ART" ] || die "$APP: book/art missing (tools/gen_book_art.py)"
+for f in "$ART"/*.rgba; do
+	[ -f "$f" ] || die "$ART: no *.rgba"
+	inst 644 "$f" "/usr/share/fdtp/book/$(basename "$f")"
+done
 for s in postinst prerm; do install -m 755 "$PKGDIR/$s" "$STAGE/DEBIAN/$s"; done
 SIZE=$(du -sk --exclude=DEBIAN "$STAGE" | cut -f1)
 sed -e "s|@VERSION@|$DEBVER|" -e "s|@ARCH@|$ARCH|" -e "s|@MAINTAINER@|$MAINTAINER|" \

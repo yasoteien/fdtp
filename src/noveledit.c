@@ -17,6 +17,7 @@
 #include "font24.h"
 #include "raster.h"
 #include "dict_ui.h"
+#include "statefile.h"
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>
@@ -140,65 +141,9 @@ static char *join(const char *a, const char *b)
     if (p) snprintf(p, n, "%s/%s", a, b);
     return p;
 }
-static void make_parents(const char *path)
-{
-    char buffer[PATH_MAX];
-    if (strlen(path) >= sizeof(buffer)) return;
-    strcpy(buffer, path);
-    for (char *p = buffer + 1; *p; ++p)
-        if (*p == '/') { *p = 0; mkdir(buffer, 0700); *p = '/'; }
-}
-static char *home_file(const char *env, const char *name)
-{
-    const char *set = getenv(env);
-    if (set && *set) return strdup(set);
-    const char *home = getenv("HOME");
-    if (!home || !*home) return NULL;
-    char *dir = join(home, ".fdtp");
-    char *p = dir ? join(dir, name) : NULL;
-    free(dir);
-    return p;
-}
-static char *read_all(const char *path, size_t *len)
-{
-    FILE *f = fopen(path, "rb");
-    if (!f) return NULL;
-    size_t cap = 4096, n = 0;
-    char *p = malloc(cap);
-    while (p) {
-        size_t got = fread(p + n, 1, cap - n - 1, f);
-        n += got;
-        if (got == 0) break;
-        if (n + 1 == cap) {
-            if (cap > NOVEL_MAX_BYTES * 2) { free(p); p = NULL; break; }
-            char *q = realloc(p, cap * 2);
-            if (!q) { free(p); p = NULL; break; }
-            p = q; cap *= 2;
-        }
-    }
-    if (p && ferror(f)) { free(p); p = NULL; }
-    fclose(f);
-    if (p) { p[n] = 0; *len = n; }
-    return p;
-}
-static int write_file(const char *path, const char *data, size_t n)
-{
-    make_parents(path);
-    size_t pl = strlen(path);
-    char *tmp = malloc(pl + 8);
-    if (!tmp) return -1;
-    snprintf(tmp, pl + 8, "%s.tmp", path);
-    FILE *f = fopen(tmp, "wb");
-    int rc = -1;
-    if (f) {
-        rc = fwrite(data, 1, n, f) == n ? 0 : -1;
-        if (fclose(f)) rc = -1;
-        if (!rc) rc = rename(tmp, path);
-        if (rc) unlink(tmp);
-    }
-    free(tmp);
-    return rc;
-}
+/* ~/.fdtp files: statefile.c (shared with the book view). read_all reads up
+ * to twice the largest document (the autosave copy and the backups). */
+static char *read_all(const char *path, size_t *len) { return statefile_read(path, len, NOVEL_MAX_BYTES * 2); }
 /* novel-state: lines "h<TAB>/abs/path" or "v<TAB>/abs/path", newest last;
  * an 'n' after the h or v means line numbers on ("vn<TAB>/abs/path"). */
 enum { STATE_VERTICAL = 1, STATE_NUMBERS = 2 };
@@ -252,7 +197,7 @@ static void state_put(const char *file, const char *path, int vertical, int numb
     if (out) {
         for (size_t i = 0; i < kept; ++i) p += sprintf(p, "%s\n", lines[i]);
         p += sprintf(p, "%c%s\t%s\n", vertical ? 'v' : 'h', numbers ? "n" : "", path);
-        write_file(file, out, (size_t)(p - out));
+        statefile_write(file, out, (size_t)(p - out));
     }
     free(out); free(lines); free(text);
 }
@@ -314,7 +259,7 @@ static int backup(const char *path)
     if (!rc) {
         unlink(names[BACKUPS]);
         for (int g = BACKUPS - 1; g >= 1; --g) rename(names[g], names[g + 1]);
-        rc = write_file(names[1], data, n);
+        rc = statefile_write(names[1], data, n);
     }
     for (int g = 1; g <= BACKUPS; ++g) free(names[g]);
     free(data);
@@ -327,7 +272,7 @@ static void write_autosave(Novel *v)
     char *text = novel_doc_text(&v->doc, &n);
     if (!text) return;
     size_t skip = v->doc.bom ? 3 : 0;
-    write_file(v->autosave, text + skip, n - skip);
+    statefile_write(v->autosave, text + skip, n - skip);
     free(text);
 }
 static void remove_autosave(Novel *v)
@@ -904,23 +849,7 @@ static void open_convert(Novel *v, App *a)
  * name of the user's own file, 本文フォ－マット.docx with U+FF0D). *missing
  * is set when neither exists; the export then uses the built-in template
  * (novel_docx.h, revision 1 4.3). */
-static char *word_template(int *missing)
-{
-    const char *set = getenv("FDTP_WORD_TEMPLATE");
-    struct stat st;
-    *missing = 0;
-    if (set && *set) {
-        *missing = stat(set, &st) != 0;
-        return strdup(set);
-    }
-    char *first = home_file("FDTP_WORD_TEMPLATE", "template/本文フォーマット.docx"); /* i18n:keep */
-    if (!first || !stat(first, &st)) return first;
-    char *second = home_file("FDTP_WORD_TEMPLATE", "template/本文フォ－マット.docx"); /* i18n:keep */
-    if (second && !stat(second, &st)) { free(first); return second; }
-    free(second);
-    *missing = 1;
-    return first;
-}
+static char *word_template(int *missing) { return statefile_word_template(missing); }
 /* The same directory, the name without its extension, .docx. */
 static char *word_destination(const Novel *v)
 {
@@ -1028,7 +957,7 @@ static void convert_run(Novel *v, App *a)
         if (r < 0) return;
     }
     static const char *const commands[] = {N_("出版社の書式に整形"), N_("原稿形式へ（空行を除く）"), N_("Web 形式へ（空行を入れる）")};
-    char *log_path = home_file("FDTP_FORMAT_LOG", "format.log");
+    char *log_path = statefile_home("FDTP_FORMAT_LOG", "format.log");
     int log_ok = log_path && !novel_format_log_append(log_path, T(commands[v->convert]), v->path, &log);
     if (r > 0) {
         if (line >= v->doc.count) line = v->doc.count - 1;
@@ -1682,7 +1611,7 @@ Screen *noveledit_create(App *app, const char *path)
         }
     }
     update_number_digits(v);
-    v->state = home_file("FDTP_NOVEL_STATE", "novel-state");
+    v->state = statefile_home("FDTP_NOVEL_STATE", "novel-state");
     v->autosave = autosave_path(v->path);
     int mode = state_get(v->state, v->path);
     v->vertical = mode >= 0 && (mode & STATE_VERTICAL);
@@ -1692,6 +1621,25 @@ Screen *noveledit_create(App *app, const char *path)
     else if (fresh) app_notice(app, T("新しいファイルです"));
     else if (v->doc.lossy) app_notice(app, T("読めない字を〓（U+FFFD）にしました。保存すると元に戻りません"));
     return &v->screen;
+}
+
+Screen *noveledit_create_at(App *app, const char *path, size_t line)
+{
+    Screen *s = noveledit_create(app, path);
+    if (!s || !line) return s;
+    Novel *v = s->self;
+    if (line > v->doc.count) line = v->doc.count;
+    if (line) move_to(v, (NPos){line - 1, 0}, 0);
+    v->goal = -1;
+    return s;
+}
+
+void noveledit_diary_form(Screen *s)
+{
+    Novel *v = s->self;
+    /* One line (or none): no line end was found to keep. */
+    if (v->doc.count <= 1) strcpy(v->doc.newline, "\r\n");
+    if (v->doc.count == 1 && v->doc.lines[0].len == 0 && !v->doc.bom) { v->doc.bom = 1; v->doc.encoding = JIS_UTF8; }
 }
 
 static size_t json_escape(char *out, size_t cap, const char *s)

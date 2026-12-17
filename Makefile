@@ -22,13 +22,15 @@ SYSROOT_LIBS = -L$(SYSROOT)/usr/lib/$(CROSS_TRIPLET) -Wl,-rpath-link,$(SYSROOT)/
 endif
 PKG_CONFIG ?= pkg-config
 # Where the pieces are. Two layouts: this private tree (port/app/platform
-# beside fdtp/, fdtp/fonts, fdtp/icons, fdtp/pomera) and the public copy
-# made by tools/make_public.sh (lib/rmp-platform, data/fonts, data/icons,
-# scripts/pomera at the top). The first that is there wins.
+# beside fdtp/, fdtp/fonts, fdtp/icons, fdtp/pomera, fdtp/book/art) and the
+# public copy made by tools/make_public.sh (lib/rmp-platform, data/fonts,
+# data/icons, data/book/art, scripts/pomera at the top). The first that is
+# there wins.
 PLATFORM_ROOT ?= $(patsubst %/sources.mk,%,$(firstword $(wildcard $(APP_DIR)/lib/rmp-platform/sources.mk $(APP_DIR)/../port/app/platform/sources.mk)))
 FONTS_DIR ?= $(firstword $(wildcard $(APP_DIR)/data/fonts $(APP_DIR)/fonts))
 ICONS_DIR ?= $(firstword $(wildcard $(APP_DIR)/data/icons $(APP_DIR)/icons))
 POMERA_SCRIPTS ?= $(firstword $(wildcard $(APP_DIR)/scripts/pomera $(APP_DIR)/pomera))
+BOOK_ART_DIR ?= $(firstword $(wildcard $(APP_DIR)/data/book/art $(APP_DIR)/book/art))
 ifeq ($(PLATFORM_ROOT),)
 $(error the platform layer is missing: neither $(APP_DIR)/lib/rmp-platform nor $(APP_DIR)/../port/app/platform has sources.mk)
 endif

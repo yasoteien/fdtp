@@ -50,6 +50,10 @@ const char *const config_variable_names[CONFIG_VARIABLES] = {
     NOVEL_FORMAT_RULES(NOVEL_FORMAT_VARIABLE)
 #undef NOVEL_FORMAT_VARIABLE
     "LOCALSEND_OFFICIAL",
+    "BOOK_FONT",
+    "BOOK_DRAFTS",
+    "BOOK_SIZE",
+    "BOOK_EPISODE_MARK",
     "LOCALSEND_ALIAS",
     "LANGUAGE",
     "SCREENSIZE",
@@ -193,7 +197,7 @@ static const struct { const char *name; int key; } key_names[] = {
     {"Up",KUP},{"Down",KDOWN},{"Left",KLEFT},{"Right",KRIGHT},{"PgUp",KPGUP},{"PageUp",KPGUP},
     {"PgDn",KPGDN},{"PageDown",KPGDN},{"Home",KHOME},{"End",KEND},{"Ins",KINS},{"Del",KDEL},
     {"Bs",KBS},{"BackSpace",KBS},{"Delete",KDEL},{"Insert",KINS},{"Esc",KESC},{"Escape",KESC},
-    {"Ret",KRET},{"Return",KRET},{"Enter",KRET},{"Tab",KTAB}
+    {"Ret",KRET},{"Return",KRET},{"Enter",KRET},{"Tab",KTAB},{"Menu",KMENU}
 };
 int config_key_parse(const char *text, Key *out)
 {
@@ -238,11 +242,13 @@ int config_key_name(const Key *k, char *out, size_t size)
 {
     static const char *const special[] = {
         [KUP]="Up",[KDOWN]="Down",[KLEFT]="Left",[KRIGHT]="Right",[KPGUP]="PgUp",[KPGDN]="PgDn",
-        [KHOME]="Home",[KEND]="End",[KINS]="Ins",[KDEL]="Del",[KBS]="Bs",[KRET]="Ret",[KTAB]="Tab",[KESC]="Esc"
+        [KHOME]="Home",[KEND]="End",[KINS]="Ins",[KDEL]="Del",[KBS]="Bs",[KRET]="Ret",[KTAB]="Tab",[KESC]="Esc",
+        [KMENU]="Menu"
     };
     static const char *const script[] = {
         [KUP]="UP",[KDOWN]="DOWN",[KLEFT]="LEFT",[KRIGHT]="RIGHT",[KPGUP]="PGUP",[KPGDN]="PGDN",
-        [KHOME]="HOME",[KEND]="END",[KINS]="INS",[KDEL]="DEL",[KBS]="BS",[KRET]="RET",[KTAB]="TAB",[KESC]="ESC"
+        [KHOME]="HOME",[KEND]="END",[KINS]="INS",[KDEL]="DEL",[KBS]="BS",[KRET]="RET",[KTAB]="TAB",[KESC]="ESC",
+        [KMENU]="MENU"
     };
     char buf[32], ch[5] = {0};
     if (!k || !out || !size) return -1;
@@ -313,6 +319,10 @@ static int variable_valid(const char *name, const char *value)
         return 1;
     }
     if (i == CONFIG_OFFICIAL) return !strcmp(value, "ask") || !strcmp(value, "fdtm") || !strcmp(value, "official");
+    if (i == CONFIG_BOOK_FONT) return strlen(value) < sizeof(((AppSettings *)0)->book_font);
+    if (i == CONFIG_BOOK_EPISODE_MARK) return strlen(value) < sizeof(((AppSettings *)0)->book_episode_mark);
+    if (i == CONFIG_BOOK_SIZE)
+        return number(value, &v) && v >= CONFIG_BOOK_SIZE_MIN && v <= CONFIG_BOOK_SIZE_MAX && v % 2 == 0;
     if (i == CONFIG_LANGUAGE) return !strcmp(value, "auto") || !strcmp(value, "ja") || !strcmp(value, "en");
     if (i == CONFIG_SCREENSIZE) { int c, r; return screen_parse(value, &c, &r) == 0; }
     if (i == CONFIG_SPLIT) return split_parse(value, &v) == 0;
@@ -328,6 +338,10 @@ static void variable_apply(AppSettings *s, const char *name, const char *value)
     long v = 0; int i = variable_index(name);
     if (i == CONFIG_LOCALSEND) { copy_text(s->localsend_alias, sizeof(s->localsend_alias), value); return; }
     if (i == CONFIG_OFFICIAL) { s->localsend_official = !strcmp(value, "fdtm") ? 1 : !strcmp(value, "official") ? 2 : 0; return; }
+    if (i == CONFIG_BOOK_FONT) { copy_text(s->book_font, sizeof(s->book_font), value); return; }
+    if (i == CONFIG_BOOK_DRAFTS) { if (number(value, &v)) s->book_drafts = v != 0; return; }
+    if (i == CONFIG_BOOK_SIZE) { if (number(value, &v)) s->book_size = (int)v; return; }
+    if (i == CONFIG_BOOK_EPISODE_MARK) { copy_text(s->book_episode_mark, sizeof(s->book_episode_mark), value); return; }
     if (i == CONFIG_LANGUAGE) { copy_text(s->language, sizeof(s->language), value); return; }
     if (i == CONFIG_SCREENSIZE) {
         if (screen_parse(value, &s->screen_cols, &s->screen_rows)) s->screen_cols = s->screen_rows = 0;
@@ -353,7 +367,7 @@ static void variable_apply(AppSettings *s, const char *name, const char *value)
 static void settings_default(AppSettings *s)
 {
     memset(s, 0, sizeof(*s)); strcpy(s->language, "auto"); s->sorttype = 1; s->displaymode = 2; s->awake_minutes = APP_AWAKE_DEFAULT;
-    s->split_kb = APP_SPLIT_DEFAULT_KB; s->undo_levels = APP_UNDO_DEFAULT;
+    s->split_kb = APP_SPLIT_DEFAULT_KB; s->undo_levels = APP_UNDO_DEFAULT; s->book_size = APP_BOOK_SIZE_DEFAULT; s->book_drafts = 1; strcpy(s->book_episode_mark, "\xe2\x97\x87");
     /* From the table itself: config.o is linked without novel_format.o too. */
 #define NOVEL_FORMAT_DEFAULT(name, on, help) s->novel_format[NF_##name] = on;
     NOVEL_FORMAT_RULES(NOVEL_FORMAT_DEFAULT)
@@ -375,6 +389,10 @@ const char *config_variable_help(const char *name)
         NOVEL_FORMAT_RULES(NOVEL_FORMAT_HELP)
 #undef NOVEL_FORMAT_HELP
         N_("Mac で公式の LocalSend とぶつかった時: ask（聞く）/ fdtm（常に FDTM）/ official（常に公式）。RET で切替"),
+        N_("装丁本モードのフォントのファイル（空なら fonts-noto-cjk の Noto Serif CJK）"),
+        N_("1 = カクヨムの zip の下書きの話も本に入れる"),
+        N_("装丁本モードの字の大きさの既定（16〜24 の偶数。既定 20）"),
+        N_("カクヨムの zip を出版社向けの Word にする時の話の区切り（既定 ◇。TITLE = 話の題を残す、空 = 空行だけ）"),
         N_("LocalSend で見えるこの機器の名前（空ならホスト名）"),
         N_("表示の言語: auto（環境）/ ja（日本語）/ en（英語）。RET で切替"),
         N_("画面の桁と行: auto（画面に合わせる。1024x600 では 85x25）か 桁x行（80x25〜320x90）"),
@@ -417,6 +435,10 @@ void config_variable_text(App *a, const char *name, char *out, size_t size)
     case CONFIG_UNDO: snprintf(out, size, "%d", s->undo_levels); break;
     case CONFIG_LANGUAGE: snprintf(out, size, "%s", s->language); break;
     case CONFIG_OFFICIAL: snprintf(out, size, "%s", s->localsend_official == 1 ? "fdtm" : s->localsend_official == 2 ? "official" : "ask"); break;
+    case CONFIG_BOOK_FONT: copy_text(out, size, s->book_font); break;
+    case CONFIG_BOOK_DRAFTS: snprintf(out, size, "%d", s->book_drafts); break;
+    case CONFIG_BOOK_SIZE: snprintf(out, size, "%d", s->book_size); break;
+    case CONFIG_BOOK_EPISODE_MARK: copy_text(out, size, s->book_episode_mark); break;
     default: {
         int i = variable_index(name);
         if (i >= CONFIG_BASE_VARIABLES && i < CONFIG_OFFICIAL) snprintf(out, size, "%d", s->novel_format[i - CONFIG_BASE_VARIABLES]);

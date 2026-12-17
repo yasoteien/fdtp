@@ -18,3 +18,9 @@ FDTP キー一覧  Version %s	FDTP keys  Version %s
 窓は5個までです	Window limit is 5
 窓を開けません	Cannot open window
 新しいファイル名	New file name
+状態	State
+つなぐには	To mount it
+写した日記	A copied diary
+ポメラの内蔵メモリがつながっていません（/mnt/pomera-internal）	The Pomera's internal memory is not mounted (/mnt/pomera-internal)
+Pomera の SD イメージは起動時に自動でつなぎます。手でつなぐ時は sudo sh /usr/local/lib/pomera-internal/pomera_mount_internal.sh mount	The Pomera SD image mounts it at boot. To mount it by hand: sudo sh /usr/local/lib/pomera-internal/pomera_mount_internal.sh mount
+Pomera_memo を写したフォルダは、そのフォルダにカーソルを合わせて C-b で開けます	A copy of Pomera_memo opens with C-b on that folder

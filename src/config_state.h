@@ -8,7 +8,7 @@
 #include "commands.h"
 #include "novel_format.h"
 /* EDITOR ... FILETYPE, NOVEL_WORD_RUBY, then NOVEL_FORMAT_<NAME> (novel_format.h),
- * then LOCALSEND_OFFICIAL, LOCALSEND_ALIAS, LANGUAGE, SCREENSIZE (WIDE_NOTES.md), AWAKE_MINUTES (revision 1 item 28),
+ * then LOCALSEND_OFFICIAL, BOOK_FONT, BOOK_DRAFTS, BOOK_SIZE, BOOK_EPISODE_MARK, LOCALSEND_ALIAS, LANGUAGE, SCREENSIZE (WIDE_NOTES.md), AWAKE_MINUTES (revision 1 item 28),
  * SPLIT_SIZE (item 37) and UNDO_LEVELS (item 38). LANGUAGE precedes the
  * screen/awake/split/undo group to preserve its END-relative navigation. */
 #define CONFIG_BASE_VARIABLES 9
@@ -16,7 +16,16 @@
  * LOCALSEND_ALIAS so that the others keep their places in the customizer,
  * from the top and from END alike. */
 #define CONFIG_OFFICIAL (CONFIG_BASE_VARIABLES + NOVEL_FORMAT_COUNT)
-#define CONFIG_LOCALSEND (CONFIG_OFFICIAL + 1)
+/* The book mode (docs/FDTP_装丁本_設計.md 4, 3): BOOK_FONT (the font file),
+ * BOOK_DRAFTS (0/1, Kakuyomu's draft episodes), BOOK_SIZE (the default font
+ * size). After LOCALSEND_OFFICIAL, for the same reason. */
+#define CONFIG_BOOK_FONT (CONFIG_OFFICIAL + 1)
+#define CONFIG_BOOK_DRAFTS (CONFIG_BOOK_FONT + 1)
+#define CONFIG_BOOK_SIZE (CONFIG_BOOK_DRAFTS + 1)
+/* BOOK_EPISODE_MARK: a Kakuyomu zip to the publisher's Word, the line between
+ * episodes (the default ◇; TITLE keeps the episode titles; empty: a blank line). */
+#define CONFIG_BOOK_EPISODE_MARK (CONFIG_BOOK_SIZE + 1)
+#define CONFIG_LOCALSEND (CONFIG_BOOK_EPISODE_MARK + 1)
 #define CONFIG_LANGUAGE (CONFIG_LOCALSEND + 1)
 #define CONFIG_SCREENSIZE (CONFIG_LANGUAGE + 1)
 #define CONFIG_AWAKE (CONFIG_SCREENSIZE + 1)
@@ -25,6 +34,9 @@
 #define CONFIG_VARIABLES (CONFIG_UNDO + 1)
 /* AWAKE_MINUTES: 0 .. this. */
 #define CONFIG_AWAKE_MAX 1440
+/* BOOK_SIZE: these, in steps of 2 (book_layout.h). */
+#define CONFIG_BOOK_SIZE_MIN 16
+#define CONFIG_BOOK_SIZE_MAX 24
 /* UNDO_LEVELS: 1 .. this. */
 #define CONFIG_UNDO_MAX 1000
 extern const char *const config_variable_names[CONFIG_VARIABLES];

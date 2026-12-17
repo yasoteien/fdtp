@@ -173,9 +173,10 @@ def check_set(t):
 def check_variable_width(t):
     user = t.rc('variable-width.rc', 'EDITOR="' + 'x' * 80 + '"\n')
     # The NOVEL_FORMAT_ rows are a little above the end since SPLIT_SIZE and
-    # UNDO_LEVELS came last (items 37, 38): look on the last page and the one
-    # scrolled a few rows up from it.
-    script = t.rc('variable-width.keys', 'z SNAP # first_page\nEND SNAP # last_page\n' + 'UP ' * 18 + 'SNAP # near_end\n')
+    # UNDO_LEVELS came last (items 37, 38) and the book mode's BOOK_FONT,
+    # BOOK_DRAFTS and BOOK_SIZE after LOCALSEND_OFFICIAL: look on the last
+    # page and the one scrolled a few rows up from it.
+    script = t.rc('variable-width.keys', 'z SNAP # first_page\nEND SNAP # last_page\n' + 'UP ' * 22 + 'SNAP # near_end\n')
     s = t.run('variable-width', script, user)
     first = s['first_page']
     require(text(first, 3, VARIABLE_VALUE_COL, VARIABLE_VALUE_COL + 2) == '値',

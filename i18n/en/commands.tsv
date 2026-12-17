@@ -99,3 +99,7 @@ sHell   シェル	sHell   Shell
 隠しファイルの表示	Show dotfiles
 隠しファイルの表示・非表示	Show / hide dotfiles
 LocalSend で送る・受け取る	Send / receive with LocalSend
+本として開く	Open as a book
+本として開く（テキスト・.md・カクヨムの zip・日記）	Open as a book (text, .md, Kakuyomu zip, diary)
+ポメラの日記を開く	Open the Pomera's diary
+ポメラの日記をすぐ開く	Open the Pomera's diary at once

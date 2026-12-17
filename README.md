@@ -47,6 +47,11 @@ FDTP は、キングジムのポメラ DM250 に Debian 13 を入れた環境で
 - 日本語入力は uim（Mozc）を使います。
 - 英語の画面でも同じように使えます。変わるのは画面の文言だけです。
 
+**装丁本モード**（1.20 から。ファイラーで Ctrl+b、ポメラの日記は Ctrl+j）
+- 原稿（テキスト・Markdown・カクヨムの書き出しの zip）を、表紙・目次・栞の付いた縦書きの本の見開きに組んで読めます。ルビ・口絵・挿絵・青空文庫の注記・CriticMarkup の朱入れに対応し、`x` で本 1 冊を出版社向けの Word（縦書き）に出力できます。
+- ポメラ純正の日記（`Pomera_memo`）を、1 年 1 冊の本として本棚とカレンダーの目次で読めます。`Pomera_memo` をコピーしたフォルダ（ディレクトリ）も同じように読めるので、日記のバックアップを手元で読み返せます。
+- 字は Noto Serif CJK JP（`fonts-noto-cjk`）で描きます。
+
 **画面**
 - ポメラの 1024x600 の画面では、85 桁 25 行です。広い画面では `--size auto` や `--size 160x45` で桁と行を増やせます。
 - X11 のウィンドウでは、Alt+Enter か F11 で全画面になります（`--fullscreen` で始めから全画面）。
@@ -131,12 +136,13 @@ C11 のコンパイラ（gcc か clang）、GNU make、Python 3（表の生成�
 | PDF・pptx | libmupdf-dev |
 | 画像 | libjpeg-dev libpng-dev libgif-dev libwebp-dev |
 | docx・xlsx・zip | zlib1g-dev libexpat1-dev |
+| 装丁本モード（文字の組版・テキストシェイピング） | libfreetype-dev libharfbuzz-dev |
 | 日本語入力（任意） | libuim-dev |
 | LocalSend（任意） | libssl-dev |
 
 HEIC を開く `libheif1`・`libheif-plugin-libde265` は、組み立てには要りません（開く時に読み込みます）。
 
-動かす時、書庫には `zip`・`unzip`・`lhasa`・`tar` のコマンドを使います。
+動かす時、書庫には `zip`・`unzip`・`lhasa`・`tar` のコマンドを使います。装丁本モードには `fonts-noto-cjk` が要ります。.deb では推奨パッケージ（Recommends）として扱います。
 
 #### ポメラ用のクロスビルド
 
@@ -148,7 +154,7 @@ HEIC を開く `libheif1`・`libheif-plugin-libde265` は、組み立てには�
 
 #### 試験
 
-`make check` は、画面を使わずに（`--headless`）試験を流します。macOS でも流れます。macOS では `make preview DIR=~ OUT=preview.ppm` で画面を画像に書き出せます（Homebrew の `jpeg-turbo libpng giflib webp` が要ります）。機能ごとの試験は `tests/check_*.py --build build` です。`check_novel_format.py` は、このリポジトリに無い原稿と突き合わせる試験なので、原稿が無ければ飛ばします。`check_pdf.py` は、ssh でポメラの実機を使います。
+`make check` は、画面を使わずに（`--headless`）テストを実行します。macOS でも実行できます。macOS では `make preview DIR=~ OUT=preview.ppm` で画面を画像に書き出せます（Homebrew の `jpeg-turbo libpng giflib webp freetype harfbuzz` が要ります）。機能ごとのテストは `tests/check_*.py --build build` です。`check_novel_format.py` は、このリポジトリに無い原稿と突き合わせるテストなので、原稿が無ければスキップします。`check_pdf.py` は、ssh でポメラの実機を使います。装丁本モードのテスト（`check_book_font.py`・`check_book_layout.py`・`check_book_view.py`）は、`--font` に Noto Serif CJK JP などのフォントのファイルを渡します。
 
 ## 版を上げる
 
@@ -210,7 +216,7 @@ FDTP は無保証です（AGPL の 15 条・16 条）。お使いの機械で動
 
 FDTP は **GNU Affero General Public License v3.0 以降（AGPL-3.0-or-later）** で配布します。全文は [LICENSE](LICENSE) にあります。PDF に使う MuPDF と jbig2dec が AGPL-3.0-or-later なので、これと組み合わせて配れるライセンスにしています。
 
-使っている部品とそのライセンスは [NOTICE.md](NOTICE.md) にまとめています。
+使っているライブラリとそのライセンスは [NOTICE.md](NOTICE.md) にまとめています。装丁本モードの画像（`data/book/art/`）は AGPL の対象ではなく、使用・再配布は FDTP の一部として使用・再配布する場合に限ります（NOTICE.md）。
 
 ## 名前と見た目について
 
@@ -221,8 +227,9 @@ FDTP は、MS-DOS・PC-98 のファイラー FD（出射厚氏の作品）の操
 ## 謝辞
 
 - 手本にした FD（出射厚氏）。内部コマンドとキーの対応は、FDclone の man も参考にしました。
-- 東雲フォントの作者の方々。画面の文字はすべて東雲フォントです。
-- MuPDF（Artifex）、expat、zlib、libjpeg-turbo、libpng、giflib、libwebp、uim、lhasa、Info-ZIP の作者の方々。
+- 東雲フォントの作者の方々。装丁本モードを除き、画面の文字はすべて東雲フォントです。
+- 装丁本モードのフォント Noto Serif CJK（Adobe・Google）の作者の方々。
+- MuPDF（Artifex）、expat、zlib、libjpeg-turbo、libpng、giflib、libwebp、FreeType、HarfBuzz、uim、lhasa、Info-ZIP の作者の方々。
 - ポメラ DM250 に Debian を入れる道を開いた方々。
 
 ## 作者

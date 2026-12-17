@@ -22,6 +22,14 @@ License: other
  is not covered by the AGPL; it may be used and redistributed unchanged as
  part of this package. No dictionary data is included in this package.
 
+Files: usr/share/fdtp/book/*
+Copyright: 2026 yasoteien
+License: other
+ The book mode's pictures (paper, cover and bookmarks) were prepared by the
+ author for FDTP. They are not covered by the AGPL. They may be used and
+ redistributed only as part of FDTP, and may not be used apart from FDTP,
+ in other software, documents or works.
+
 Files: data/fonts/*
 Copyright: Yasuyuki Furukawa <yasu@on.cs.keio.ac.jp>
            2001-2004 /efont/ Project.

@@ -47,6 +47,11 @@ The screens are in English or Japanese:
 - Japanese input uses uim (Mozc).
 - The editor works the same with English screens; only the screen text changes.
 
+**Book mode** (since 1.20; Ctrl+b in the file manager, Ctrl+j for the Pomera's diary)
+- Reads a manuscript (a text or Markdown file, or Kakuyomu's export zip) laid out as vertical two-page spreads of a book, with a cover, contents and bookmarks. It handles ruby, frontispieces and illustrations, Aozora Bunko notes and CriticMarkup corrections, and `x` exports the whole book to a vertical Word document for publishers.
+- Reads the Pomera's own diary (`Pomera_memo`) as one book per year, with a bookshelf and a calendar as the contents. A copy of `Pomera_memo` reads the same way, so a backed-up diary can be read anywhere.
+- Text is drawn in Noto Serif CJK JP (`fonts-noto-cjk`).
+
 **Screen**
 - On the Pomera's 1024x600 screen, FDTP shows 85 columns by 25 rows. On larger screens, use `--size auto` or `--size 160x45`.
 - In an X11 window, Alt+Enter or F11 switches to full screen (or start with `--fullscreen`).
@@ -131,12 +136,13 @@ C11 compiler (gcc or clang), GNU make, Python 3 (standard library only, for gene
 | PDF and pptx | libmupdf-dev |
 | Images | libjpeg-dev libpng-dev libgif-dev libwebp-dev |
 | docx, xlsx, zip | zlib1g-dev libexpat1-dev |
+| Book mode (text shaping) | libfreetype-dev libharfbuzz-dev |
 | Japanese input (optional) | libuim-dev |
 | LocalSend (optional) | libssl-dev |
 
 `libheif1` and `libheif-plugin-libde265`, for HEIC, are not needed to build (FDTP loads them when it opens a HEIC file).
 
-At run time, archives use the `zip`, `unzip`, `lhasa` and `tar` commands.
+At run time, archives use the `zip`, `unzip`, `lhasa` and `tar` commands. The book mode needs `fonts-noto-cjk` (a recommended package of the .deb).
 
 #### Cross-building for the Pomera
 
@@ -148,7 +154,7 @@ Building on the Pomera works but is slow. On an amd64 Debian 13 machine:
 
 #### Tests
 
-`make check` runs the tests without a screen (`--headless`). It also works on macOS, where `make preview DIR=~ OUT=preview.ppm` writes a screen to an image (Homebrew: `jpeg-turbo libpng giflib webp`). `tests/check_*.py --build build` are the tests for each feature. `check_novel_format.py` compares against manuscripts that are not in this repository and is skipped without them. `check_pdf.py` runs on a real Pomera over ssh.
+`make check` runs the tests without a screen (`--headless`). It also works on macOS, where `make preview DIR=~ OUT=preview.ppm` writes a screen to an image (Homebrew: `jpeg-turbo libpng giflib webp freetype harfbuzz`). `tests/check_*.py --build build` are the tests for each feature. `check_novel_format.py` compares against manuscripts that are not in this repository and is skipped without them. `check_pdf.py` runs on a real Pomera over ssh. The book mode's tests (`check_book_font.py`, `check_book_layout.py`, `check_book_view.py`) take a font file such as Noto Serif CJK JP with `--font`.
 
 ## Updating
 
@@ -210,7 +216,7 @@ Bug reports in Issues are welcome. Please include:
 
 FDTP is licensed under the **GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)**. See [LICENSE](LICENSE) for the full text. FDTP uses MuPDF and jbig2dec, which are AGPL-3.0-or-later, so FDTP uses a license that can be combined with them.
 
-Third-party components and their licenses are listed in [NOTICE.md](NOTICE.md).
+Third-party components and their licenses are listed in [NOTICE.md](NOTICE.md). The book mode's pictures (`data/book/art/`) are not covered by the AGPL; they may be used only as part of FDTP (NOTICE.md).
 
 ## Name and look
 
@@ -221,8 +227,9 @@ FDTP is a separate work by a different author. It follows the keys and screens o
 ## Acknowledgments
 
 - FD, by A. Idei, which FDTP follows. The FDclone manual page helped with the mapping of internal commands to keys.
-- The authors of the Shinonome fonts. Every character on the screen is drawn with them.
-- The authors of MuPDF (Artifex), expat, zlib, libjpeg-turbo, libpng, giflib, libwebp, uim, lhasa and Info-ZIP.
+- The authors of the Shinonome fonts. Every character on the screen is drawn with them, except in the book mode.
+- The authors of Noto Serif CJK (Adobe and Google), the book mode's font.
+- The authors of MuPDF (Artifex), expat, zlib, libjpeg-turbo, libpng, giflib, libwebp, FreeType, HarfBuzz, uim, lhasa and Info-ZIP.
 - The people who opened the way to running Debian on the Pomera DM250.
 
 ## Author

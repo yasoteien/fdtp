@@ -1,0 +1,90 @@
+# The book mode's screen (src/bookview.c).
+%d年の日記はありません	There is no diary for %d
+%d月%d日は書いていません。前の %d月%d日 を出しました	Nothing was written on %d/%d. Showing the day before, %d/%d
+%d月%d日は書いていません。次の %d月%d日 を出しました	Nothing was written on %d/%d. Showing the next day, %d/%d
+Pomera_memo で 1 年 1 冊	Pomera_memo: one book a year
+Tab メニュー	Tab Menu
+↑↓ 選ぶ　Enter 開く　Del 外す　Esc 閉じる	↑↓ choose  Enter open  Del remove  Esc close
+このヘルプ（Esc か h で閉じる）	This help (Esc or h closes it)
+まだ日記がありません	No diary yet
+めくる	Turn
+めくる（紙をめくる向き。縦書きは → が次、横書きは ← が次）	Turn, the way the paper turns (vertical: → is next; horizontal: ← is next)
+カクヨムの zip	Kakuyomu zip
+ページは 1〜%zu です	Pages are 1 to %zu
+ページは数字で入れてください	Enter the page as a number
+ページ番号へ飛ぶ（日記は日付へ）	Go to a page number (a diary: to a date)
+ページ（1〜%zu）	Page (1 to %zu)
+ポメラの日記	Pomera diary
+ルビ（漢字《かな》・漢字（かな）も）	Ruby (also 漢字《かな》, 漢字（かな）)
+傍点	Emphasis dots
+冒頭の --- の中（cover-image: で表紙）	In the leading --- block (cover-image: the cover)
+前に栞はありません	No bookmark before this
+前の見開き	Previous spread
+前・次の話	Prev / next episode
+前付け	Front matter
+場面転換	Scene break
+太字	Bold
+字の大きさ（16〜24、2 ずつ）	Font size (16 to 24, by 2)
+対応する書式	Supported formats
+引用	Quotation
+後ろに栞はありません	No bookmark after this
+挿絵（"見開き" で口絵の見開き）	Illustration ("見開き": a two-page frontispiece)
+改ページ（青空文庫の注記）	Page break (Aozora Bunko note)
+日付は数字で入れてください（YYYYMMDD・MMDD・DD）	Enter the date in digits (YYYYMMDD, MMDD, DD)
+日付（YYYYMMDD・MMDD・DD）	Date (YYYYMMDD, MMDD, DD)
+書き出したまま開く	Opened as exported
+本として開けません	Cannot open this as a book
+本には出さないメモ	A note not shown in the book
+朱入れ（挿入・削除）	Corrections (insert, delete)
+栞	Bookmark
+栞の一覧	Bookmarks
+栞の一覧（Enter で開く、Del で外す）	Bookmarks (Enter opens, Del removes)
+栞は 5 本までです（Shift+b の一覧で外せます）	Five bookmarks at most (remove some in the Shift+b list)
+栞はありません（b で挟みます）	No bookmarks (b puts one in)
+栞を挟む・外す（5 本まで）	Put in / take out a bookmark (five at most)
+次の栞・前の栞	Next / previous bookmark
+次の章・前の章へ	Next / previous chapter
+次の見開き	Next spread
+次の話・前の話の頭へ	To the next / previous episode
+白地に黒の字（高コントラスト）	Black on white (high contrast)
+目次	Contents
+目次　%s 全%zu話	Contents  %s  %zu episodes
+目次　全 %zu 日	Contents  %zu days
+目次　全%zu話	Contents  %zu episodes
+目次（↑↓ で選び Enter で開く、Esc で戻る）	Contents (↑↓ choose, Enter open, Esc back)
+章（改ページして章扉）	Chapter (a new page, the chapter opening)
+縦横の切替	Vertical / horizontal
+脚注（本の終わりに）	Footnote (at the end of the book)
+表紙 / %zu	Cover / %zu
+表紙には栞を挟めません	A bookmark cannot go on the cover
+表紙・最後へ	To the cover / the end
+装丁本モードのヘルプ（Esc か h で閉じる）	Book mode help (Esc or h closes it)
+話・節の見出し	Episode / section heading
+閉じる	Close
+題名（扉）	Title (title page)
+（見出しがありません）	(No headings)
+↑↓ 選ぶ Enter 開く Esc 戻る	↑↓ choose Enter open Esc back
+%d 年 %d 月	%d, month %d
+%d 年の日記（%zu 日）	Diary of %d (%zu days)
+%s に既定の雛形で書き出しました（%s、ルビ: %s）	Exported to %s with the built-in template (%s, ruby: %s)
+%s に書き出しました	Exported to %s
+%s に書き出しました（%s、ルビ: %s）	Exported to %s (%s, ruby: %s)
+Markdown の 1 本 (M)	One Markdown file (M)
+zip は直せません。x で Markdown に書き出してから、その Markdown を開いて直してください	A zip cannot be edited. Export it to Markdown with x, then open that Markdown file and edit it
+← → 選ぶ　Enter 開く　Esc 閉じる	← → choose  Enter open  Esc close
+←→↑↓ 日　F1 F2 月　Enter 開く	←→↑↓ day  F1 F2 month  Enter open
+この日の日記はありません	No diary on this day
+出版社の書式に整形してから書き出しますか（y: 整形する　n: 整形しない　Esc: やめる）	Format for the publisher before exporting? (y: format  n: as it is  Esc: cancel)
+出版社向けの Word（縦書き）(W)	Word for publishers, vertical (W)
+日月火水木金土	SMTWTFS
+小説用エディタで直す（日記はその日のファイル。閉じると本に戻る）	Edit in the novel editor (a diary: that day's file; closing it returns to the book)
+整形 %zu 件	%zu formatted
+整形なし	not formatted
+日記の本棚	Diary bookshelf
+日記の目次（カレンダー）で前・次の月、今日に近い日	In the diary's contents (calendar): previous and next month, the day nearest today
+書き出し	Export
+書き出し（出版社向けの Word・Markdown の 1 本）	Export (Word for publishers, one Markdown file)
+本を閉じる（日記は本棚へ）	Close the book (a diary: back to its bookshelf)
+めくる・戻る	Turn · back
+字の大きさ	Font size
+編集する	Edit

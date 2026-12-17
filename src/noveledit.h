@@ -31,6 +31,15 @@
  * copy goes to $FDTP_NOVEL_AUTOSAVE (default ~/.fdtp/autosave/), removed when
  * the editor is closed normally or the file is saved. */
 Screen *noveledit_create(App *app, const char *path);
+/* noveledit_create with the caret at the head of line (1-based; past the end:
+ * the last line; 0: as noveledit_create). The book view's e (bookview.c). */
+Screen *noveledit_create_at(App *app, const char *path, size_t line);
+/* A day of the Pomera's diary (Pomera_memo/YYYYMM/YYYYMMDD.txt, UTF-8 with
+ * a BOM and CRLF, docs/FDTP_装丁本_日記_構想.md): the editor keeps the file's
+ * own encoding, BOM and line end anyway; this sets what a file without them
+ * cannot tell: CRLF when no line end was found (one line), and the BOM
+ * (UTF-8) for an empty file. */
+void noveledit_diary_form(Screen *s);
 /* The F1 help box's rows (widgets_help; revision 1 item 25). */
 const WidgetHelpItem *noveledit_help(int *count);
 /* Test hook: JSON describing the editor state and the glyphs drawn by the

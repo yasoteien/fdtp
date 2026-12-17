@@ -1,0 +1,18 @@
+メモリが足りません	Out of memory
+カクヨムの書き出しの zip ではありません（about.txt と episode_0001.txt がありません）	Not a Kakuyomu export zip (about.txt and episode_0001.txt are missing)
+ファイルが大きすぎます	The file is too large
+読み込めませんでした: %s	Could not read: %s
+（日）	 (Sun)
+（月）	 (Mon)
+（火）	 (Tue)
+（水）	 (Wed)
+（木）	 (Thu)
+（金）	 (Fri)
+（土）	 (Sat)
+%d 年の日記	Diary %d
+%d 月	Month %d
+%d 月 %d 日%s	%d/%d%s
+まだ日記がありません。ポメラ本体のツール → カレンダーで書くと、ここに 1 年ごとの本になって並びます	No diary yet. Write one with Tools → Calendar on the Pomera, and it appears here as one book per year
+（この日の日記を読めませんでした: %s）	(Could not read this day: %s)
+開けませんでした: %s	Could not open: %s
+本として開けない形です	This cannot be opened as a book

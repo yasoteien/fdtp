@@ -4,7 +4,7 @@
 # Novel editor and Japanese input (docs/FDTP_NOVEL.md, stage E).
 # Module .mk convention: source names (src/NAME.c) go to MODULES, flags to
 # MODULE_CFLAGS / MODULE_LIBS.
-NOVEL_MODULES := noveledit novel_doc novel_ruby novel_layout novel_glyph novel_format novel_docx font12
+NOVEL_MODULES := noveledit statefile novel_doc novel_ruby novel_layout novel_glyph novel_format novel_docx font12
 MODULES += $(NOVEL_MODULES)
 # NOVEL_IME=ime_none builds a Linux binary without libuim (alphanumerics only).
 ifeq ($(UNAME),Darwin)

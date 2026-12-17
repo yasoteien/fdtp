@@ -74,6 +74,8 @@ pc libwebp libwebp-dev need images
 lib gif:gif_lib.h libgif-dev need images
 pc zlib zlib1g-dev need office
 pc expat libexpat1-dev need office
+pc freetype2 libfreetype-dev need book
+pc harfbuzz libharfbuzz-dev need book
 lib mupdf:mupdf/fitz.h libmupdf-dev need pdf
 lib uim:uim/uim.h libuim-dev opt ime
 lib uim-scm:uim/uim.h libuim-dev opt ime

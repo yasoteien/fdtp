@@ -75,6 +75,7 @@ static void command_tests(void) {
  const char *unbound[]={"A","C","D","E","F","H","K","L","M","N","O","S","T","U","V","W","M-a","M-b","M-d","M-z","M-SPC"};
  for(size_t i=0;i<sizeof(unbound)/sizeof(*unbound);++i) { assert(keys_parse(unbound[i],&k)); assert(!commands_lookup(&t,&k)); }
  assert(keys_parse("F1",&k)&&!strcmp(commands_lookup(&t,&k),"LOG_DIR")); /* F1 without Shift keeps its command */
+ assert(keys_parse("C-b",&k)&&!strcmp(commands_lookup(&t,&k),"OPEN_BOOK")); /* the book mode (bookview.c) */
  assert(commands_known("LOG_TREE")&&commands_known("COPY_TREE")&&commands_known("MOVE_TREE")&&commands_known("UNPACK_TREE")&&commands_known("SYMLINK_MODE")&&commands_known("FILETYPE_MODE"));
  help_tests();
  /* Item 27: every command has a name for the customizer, in the font; the
@@ -158,6 +159,9 @@ int main(int argc, char **argv) {
  assert(keys_parse("M-A",&k)&&k.ch=='A'&&k.mods==(MOD_ALT|MOD_SHIFT));
  assert(keys_parse("S-a",&k)&&k.ch=='A');
  assert(keys_parse("F12",&k)&&k.key==KF12); assert(!keys_parse("F13",&k));
+ /* The menu key (evdev KEY_COMPOSE 127 and KEY_MENU 139): the book's contents. */
+ assert(keys_evdev(127,0,&k)&&k.key==KMENU&&k.mods==0); assert(keys_evdev(139,MOD_SHIFT,&k)&&k.key==KMENU&&k.mods==MOD_SHIFT);
+ assert(keys_parse("MENU",&k)&&k.key==KMENU&&k.mods==0);
  assert(!keys_parse("xx",&k)); assert(!keys_parse("\xc0\xaf",&k));
  assert(keys_parse("A",&a)); b=a; b.mods=0; assert(keys_equal(&a,&b));
  assert(keys_parse("TAB",&a)); b=a; b.mods=MOD_SHIFT; assert(!keys_equal(&a,&b));
