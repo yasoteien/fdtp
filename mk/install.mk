@@ -10,7 +10,8 @@
 #
 #   sudo make install     $(PREFIX)/bin/fdtp, the menu entry and icons,
 #                         $(PREFIX)/share/doc/fdtp, the book mode's pictures
-#                         in $(PREFIX)/share/fdtp/book, LANGUAGE in /etc/fdtprc,
+#                         in $(PREFIX)/share/fdtp/book, reading aloud's voices
+#                         in $(PREFIX)/share/fdtp/voices, LANGUAGE in /etc/fdtprc,
 #                         and the Pomera settings answered yes in ./configure
 #   sudo make uninstall   removes those files (not the Pomera settings: it
 #                         shows how to undo them)
@@ -45,6 +46,11 @@ DOCDIR = $(PREFIX)/share/doc/fdtp
 # finds them in /usr/share/fdtp/book or PREFIX/share/fdtp/book.
 BOOKARTDIR = $(PREFIX)/share/fdtp/book
 BOOK_ART = $(sort $(wildcard $(BOOK_ART_DIR)/*.rgba))
+# Reading aloud's voices (share/voices here, data/voices in the public tree;
+# tts.c finds them in /usr/share/fdtp/voices or PREFIX/share/fdtp/voices).
+VOICESDIR = $(PREFIX)/share/fdtp/voices
+VOICES_SRC ?= $(firstword $(wildcard $(APP_DIR)/data/voices $(APP_DIR)/share/voices))
+VOICES = $(sort $(wildcard $(VOICES_SRC)/*.htsvoice $(VOICES_SRC)/COPYRIGHT.*.txt))
 ICON_SIZES = 16 32 48 64 128
 # README, NOTICE and LICENSE: fdtp/public in the private tree, the top of
 # the public one (tools/make_public.sh). The manual's PDFs, when there are
@@ -78,6 +84,7 @@ install: $(INSTALL_EXE) $$(LOCALSEND_EXE) $$(DICT_EXE)
 	done
 	$(if $(strip $(DOC_FILES)),install -m 644 $(foreach f,$(DOC_FILES),"$(f)") "$(DESTDIR)$(DOCDIR)/")
 	$(if $(BOOK_ART),install -d "$(DESTDIR)$(BOOKARTDIR)" && install -m 644 $(foreach f,$(BOOK_ART),"$(f)") "$(DESTDIR)$(BOOKARTDIR)/")
+	$(if $(VOICES),install -d "$(DESTDIR)$(VOICESDIR)" && install -m 644 $(foreach f,$(VOICES),"$(f)") "$(DESTDIR)$(VOICESDIR)/")
 	$(foreach l,$(MANUAL_LANGS),install -d "$(DESTDIR)$(DOCDIR)/$(l)" && install -m 644 $(foreach f,$(wildcard $(MANUAL_DIR)/$(l)/*.pdf),"$(f)") "$(DESTDIR)$(DOCDIR)/$(l)/" || exit 1;)
 	@if [ -z "$(DESTDIR)" ]; then \
 		touch "$(ICONDIR)"; \
@@ -107,7 +114,7 @@ uninstall:
 	rm -f "$(DESTDIR)$(BINDIR)/fdtp" "$(DESTDIR)$(BINDIR)/fdtp-localsend" "$(DESTDIR)$(BINDIR)/fdtp-dict" "$(DESTDIR)$(APPSDIR)/fdtp.desktop"
 	for s in $(ICON_SIZES); do rm -f "$(DESTDIR)$(ICONDIR)/$${s}x$${s}/apps/fdtp.png"; done
 	rm -rf "$(DESTDIR)$(PREFIX)/share/doc/fdtp"
-	rm -rf "$(DESTDIR)$(BOOKARTDIR)"
+	rm -rf "$(DESTDIR)$(BOOKARTDIR)" "$(DESTDIR)$(VOICESDIR)"
 	-rmdir "$(DESTDIR)$(PREFIX)/share/fdtp" 2>/dev/null
 	@# /etc/fdtprc only when make install made it and it has nothing else.
 	@f="$(DESTDIR)$(FDTPRC)"; \

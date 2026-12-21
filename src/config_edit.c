@@ -30,6 +30,7 @@
 #include "app.h"
 #include "widgets.h"
 #include "i18n.h"
+#include "tts.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -319,6 +320,18 @@ static void begin_edit(Editor *e, App *a)
         if (i == CONFIG_OFFICIAL) {
             int v = a->settings.localsend_official;
             config_set_variable(a, "LOCALSEND_OFFICIAL", v == 0 ? "fdtm" : v == 1 ? "official" : "ask");
+            e->pending = E_NONE;
+            return;
+        }
+        /* The voice and the output go round with RET (docs/FDTP_TTS.md 6). */
+        if (i == CONFIG_TTS_VOICE) {
+            config_set_variable(a, "TTS_VOICE", a->settings.tts_voice == TTS_VOICE_MEI ? "TAKUMI" : "MEI");
+            e->pending = E_NONE;
+            return;
+        }
+        if (i == CONFIG_TTS_OUTPUT) {
+            int o = a->settings.tts_output;
+            config_set_variable(a, "TTS_OUTPUT", o == TTS_OUTPUT_AUTO ? "USB" : o == TTS_OUTPUT_USB ? "BLUETOOTH" : "AUTO");
             e->pending = E_NONE;
             return;
         }

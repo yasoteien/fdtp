@@ -11,6 +11,7 @@
 #include "cells.h"
 #include "canvas.h"
 #include "i18n.h"
+#include "tts.h"
 #include <ctype.h>
 #include <errno.h>
 #include <stdint.h>
@@ -54,6 +55,9 @@ const char *const config_variable_names[CONFIG_VARIABLES] = {
     "BOOK_DRAFTS",
     "BOOK_SIZE",
     "BOOK_EPISODE_MARK",
+    "TTS_VOICE",
+    "TTS_SPEED",
+    "TTS_OUTPUT",
     "LOCALSEND_ALIAS",
     "LANGUAGE",
     "SCREENSIZE",
@@ -307,6 +311,30 @@ static int split_parse(const char *value, long *kb)
     if (*end || v > APP_SPLIT_MAX_KB) return -1;
     *kb = v; return 0;
 }
+/* TTS_SPEED: 0.5 .. 2.0 with at most two decimals, in hundredths; -1 when not. */
+static int speed_parse(const char *value)
+{
+    const char *p = value;
+    int whole = 0, frac = 0, digits = 0;
+    if (!isdigit((unsigned char)*p)) return -1;
+    while (isdigit((unsigned char)*p) && whole < 100) whole = whole * 10 + (*p++ - '0');
+    if (*p == '.') {
+        ++p;
+        while (isdigit((unsigned char)*p) && digits < 2) { frac = frac * 10 + (*p++ - '0'); ++digits; }
+        if (digits == 1) frac *= 10;
+        if (!digits) return -1;
+    }
+    if (*p) return -1;
+    int v = whole * 100 + frac;
+    return v >= TTS_SPEED_MIN && v <= TTS_SPEED_MAX ? v : -1;
+}
+static int word_index(const char *value, const char *const *words, int n)
+{
+    for (int i = 0; i < n; ++i) if (!strcasecmp(value, words[i])) return i;
+    return -1;
+}
+static const char *const tts_voices[TTS_VOICES] = {"MEI", "TAKUMI"};
+static const char *const tts_outputs[TTS_OUTPUTS] = {"AUTO", "USB", "BLUETOOTH"};
 static int variable_valid(const char *name, const char *value)
 {
     long v; int i = variable_index(name);
@@ -324,6 +352,9 @@ static int variable_valid(const char *name, const char *value)
     if (i == CONFIG_BOOK_SIZE)
         return number(value, &v) && v >= CONFIG_BOOK_SIZE_MIN && v <= CONFIG_BOOK_SIZE_MAX && v % 2 == 0;
     if (i == CONFIG_LANGUAGE) return !strcmp(value, "auto") || !strcmp(value, "ja") || !strcmp(value, "en");
+    if (i == CONFIG_TTS_VOICE) return word_index(value, tts_voices, TTS_VOICES) >= 0;
+    if (i == CONFIG_TTS_SPEED) return speed_parse(value) >= 0;
+    if (i == CONFIG_TTS_OUTPUT) return word_index(value, tts_outputs, TTS_OUTPUTS) >= 0;
     if (i == CONFIG_SCREENSIZE) { int c, r; return screen_parse(value, &c, &r) == 0; }
     if (i == CONFIG_SPLIT) return split_parse(value, &v) == 0;
     if (!number(value, &v)) return 0;
@@ -343,6 +374,9 @@ static void variable_apply(AppSettings *s, const char *name, const char *value)
     if (i == CONFIG_BOOK_SIZE) { if (number(value, &v)) s->book_size = (int)v; return; }
     if (i == CONFIG_BOOK_EPISODE_MARK) { copy_text(s->book_episode_mark, sizeof(s->book_episode_mark), value); return; }
     if (i == CONFIG_LANGUAGE) { copy_text(s->language, sizeof(s->language), value); return; }
+    if (i == CONFIG_TTS_VOICE) { int k = word_index(value, tts_voices, TTS_VOICES); if (k >= 0) s->tts_voice = k; return; }
+    if (i == CONFIG_TTS_SPEED) { int k = speed_parse(value); if (k >= 0) s->tts_speed = k; return; }
+    if (i == CONFIG_TTS_OUTPUT) { int k = word_index(value, tts_outputs, TTS_OUTPUTS); if (k >= 0) s->tts_output = k; return; }
     if (i == CONFIG_SCREENSIZE) {
         if (screen_parse(value, &s->screen_cols, &s->screen_rows)) s->screen_cols = s->screen_rows = 0;
         return;
@@ -368,6 +402,7 @@ static void settings_default(AppSettings *s)
 {
     memset(s, 0, sizeof(*s)); strcpy(s->language, "auto"); s->sorttype = 1; s->displaymode = 2; s->awake_minutes = APP_AWAKE_DEFAULT;
     s->split_kb = APP_SPLIT_DEFAULT_KB; s->undo_levels = APP_UNDO_DEFAULT; s->book_size = APP_BOOK_SIZE_DEFAULT; s->book_drafts = 1; strcpy(s->book_episode_mark, "\xe2\x97\x87");
+    s->tts_voice = TTS_VOICE_MEI; s->tts_speed = TTS_SPEED_DEFAULT; s->tts_output = TTS_OUTPUT_AUTO;
     /* From the table itself: config.o is linked without novel_format.o too. */
 #define NOVEL_FORMAT_DEFAULT(name, on, help) s->novel_format[NF_##name] = on;
     NOVEL_FORMAT_RULES(NOVEL_FORMAT_DEFAULT)
@@ -393,6 +428,9 @@ const char *config_variable_help(const char *name)
         N_("1 = カクヨムの zip の下書きの話も本に入れる"),
         N_("装丁本モードの字の大きさの既定（16〜24 の偶数。既定 20）"),
         N_("カクヨムの zip を出版社向けの Word にする時の話の区切り（既定 ◇。TITLE = 話の題を残す、空 = 空行だけ）"),
+        N_("読み上げの声: MEI（女性）/ TAKUMI（若い男性）。RET で切替"),
+        N_("読み上げの速さ（0.5〜2.0。既定 1.0）"),
+        N_("読み上げの音声の出力先: AUTO（PipeWire の既定、無ければ USB）/ USB（USB オーディオ）/ BLUETOOTH。RET で切替"),
         N_("LocalSend で見えるこの機器の名前（空ならホスト名）"),
         N_("表示の言語: auto（環境）/ ja（日本語）/ en（英語）。RET で切替"),
         N_("画面の桁と行: auto（画面に合わせる。1024x600 では 85x25）か 桁x行（80x25〜320x90）"),
@@ -439,6 +477,12 @@ void config_variable_text(App *a, const char *name, char *out, size_t size)
     case CONFIG_BOOK_DRAFTS: snprintf(out, size, "%d", s->book_drafts); break;
     case CONFIG_BOOK_SIZE: snprintf(out, size, "%d", s->book_size); break;
     case CONFIG_BOOK_EPISODE_MARK: copy_text(out, size, s->book_episode_mark); break;
+    case CONFIG_TTS_VOICE: snprintf(out, size, "%s", tts_voices[s->tts_voice >= 0 && s->tts_voice < TTS_VOICES ? s->tts_voice : 0]); break;
+    case CONFIG_TTS_SPEED:
+        if (s->tts_speed % 10) snprintf(out, size, "%d.%02d", s->tts_speed / 100, s->tts_speed % 100);
+        else snprintf(out, size, "%d.%d", s->tts_speed / 100, s->tts_speed % 100 / 10);
+        break;
+    case CONFIG_TTS_OUTPUT: snprintf(out, size, "%s", tts_outputs[s->tts_output >= 0 && s->tts_output < TTS_OUTPUTS ? s->tts_output : 0]); break;
     default: {
         int i = variable_index(name);
         if (i >= CONFIG_BASE_VARIABLES && i < CONFIG_OFFICIAL) snprintf(out, size, "%d", s->novel_format[i - CONFIG_BASE_VARIABLES]);

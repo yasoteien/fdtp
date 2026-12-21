@@ -113,11 +113,15 @@ clean:
 	rm -rf $(BUILD)
 # FIXENV: tools/pixel_compare.py's library (fixed disk usage and file times),
 # set here because /usr/bin/make itself drops DYLD_* from its environment.
+# FDTP_TTS_SYNTH= (empty): no reading aloud in the other checks, also where
+# open_jtalk is installed (tests/check_tts.py sets its own).
+check: export FDTP_TTS_SYNTH =
 check: i18n-check $(CHECK_EXE)
 	$(if $(FIXENV),DYLD_INSERT_LIBRARIES="$(FIXENV)") CC="$(CC)" FDTP_COMMON="$(COMMON)" FDTP_MODULE_LIBS="$(MODULE_LIBS)" python3 -B $(APP_DIR)/tests/check.py --build $(BUILD) --executable $(CHECK_EXE) $(CHECK_MODE)
 	python3 -B $(APP_DIR)/tests/check_localsend_ui.py --build $(BUILD)
 	python3 -B $(APP_DIR)/tests/check_mouse.py --build $(BUILD)
 	python3 -B $(APP_DIR)/tests/check_watch.py --build $(BUILD)
+	python3 -B $(APP_DIR)/tests/check_tts.py --build $(BUILD)
 	$(if $(LOCALSEND_EXE),python3 -B $(APP_DIR)/tests/check_localsend_browser_e2e.py --build $(BUILD))
 # T1's refactor check against stage 0 (844bd79). The screen has changed on
 # purpose since (gap before sizes, ".." not hidden), so it is run by hand only.

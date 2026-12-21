@@ -44,6 +44,9 @@ typedef struct {
     char book_font[256];
     int book_drafts, book_size;
     char book_episode_mark[64];   /* BOOK_EPISODE_MARK (config_state.h) */
+    /* Reading aloud (tts.h, docs/FDTP_TTS.md 6): TTS_VOICE (TTS_VOICE_*),
+     * TTS_SPEED in hundredths (50 .. 200), TTS_OUTPUT (TTS_OUTPUT_*). */
+    int tts_voice, tts_speed, tts_output;
 } AppSettings;
 #define APP_AWAKE_DEFAULT 15
 #define APP_SPLIT_DEFAULT_KB (10 * 1024)

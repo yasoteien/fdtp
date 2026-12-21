@@ -1341,6 +1341,33 @@ static void caption(Pen *P, const char *text, int cx, int y, int max_w)
     book_font_text(P->f, P->c, s, cx - w / 2, y, text, P->ink, max_w);
 }
 
+/* The sentence read aloud (bookview.c, docs/FDTP_TTS.md 8): a tint under
+ * the pieces of [a, b), body and ruby both, set by book_draw_highlight. */
+static struct { int on, alpha; BookPos a, b; uint32_t rgb; } hl;
+void book_draw_highlight(BookPos from, BookPos to, uint32_t rgb, int alpha)
+{
+    hl.on = pos_lt(from, to);
+    hl.a = from; hl.b = to; hl.rgb = rgb; hl.alpha = alpha;
+}
+static void highlight(Pen *P, const Line *ln, int col, int top)
+{
+    if (!hl.on || ln->block == NONE || !ln->t || ln->block < hl.a.block || ln->block > hl.b.block) return;
+    const Text *t = ln->t;
+    size_t lo = ln->block == hl.a.block ? hl.a.ch : 0, hi = ln->block == hl.b.block ? hl.b.ch : (size_t)-1;
+    int s = ln->s, rpx = BOOK_RUBY_PX(s), a = 0;
+    for (size_t k = ln->k0; k < ln->k1; ++k) {
+        const Piece *p = &t->p[k];
+        if (p->ch1 > t->lab) {   /* not a footnote's label */
+            size_t c0 = p->ch0 > t->lab ? p->ch0 - t->lab : 0, c1 = p->ch1 - t->lab;
+            if (c0 < hi && c1 > lo) {
+                if (P->vertical) book_fill(P->c, (FDRect){col - rpx - s - 2, top + a, s + rpx + 2, p->w}, hl.rgb, hl.alpha);
+                else book_fill(P->c, (FDRect){col + a, top, p->w, rpx + s + 2}, hl.rgb, hl.alpha);
+            }
+        }
+        a += p->w;
+    }
+}
+
 static void draw_emit(Flow *F, const Line *ln)
 {
     Pen *P = F->ctx;
@@ -1359,6 +1386,7 @@ static void draw_emit(Flow *F, const Line *ln)
         return;
     }
     default:
+        highlight(P, ln, col, top);
         draw_pieces(P, ln->t, ln->k0, ln->k1, ln->s, col, top);
         return;
     }

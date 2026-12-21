@@ -52,6 +52,13 @@ The screens are in English or Japanese:
 - Reads the Pomera's own diary (`Pomera_memo`) as one book per year, with a bookshelf and a calendar as the contents. A copy of `Pomera_memo` reads the same way, so a backed-up diary can be read anywhere.
 - Text is drawn in Noto Serif CJK JP (`fonts-noto-cjk`).
 
+**Reading aloud for proofreading** (since 1.21; F4 in the novel editor, `r` in the book mode and the text view)
+- Reads Japanese text aloud one sentence at a time. The sentence being read is highlighted in the selection colour and scrolled into view; the book mode turns its pages by itself.
+- Any key stops at the sentence being read. In the editor the cursor is left at the start of that sentence, so you can fix it and press F4 to read on. The book mode and the text view go on from where they stopped with `r`. In the book mode, `e` after stopping opens the paragraph being read in the editor.
+- Two voices: Mei (female) and Takumi (young male). The voice, speed and audio output are set with `TTS_VOICE`, `TTS_SPEED` and `TTS_OUTPUT` (or with `z`).
+- The Pomera has no speaker and no headphone jack, so the sound comes from USB audio or Bluetooth earphones and the like. Bluetooth works when you log in on the screen.
+- Speech synthesis uses Open JTalk. Some kanji are misread (for example, 市場 as "shijō" and 最中 as "saichū" where "ichiba" and "monaka" are meant). There is no way to register readings yet.
+
 **Screen**
 - On the Pomera's 1024x600 screen, FDTP shows 85 columns by 25 rows. On larger screens, use `--size auto` or `--size 160x45`.
 - In an X11 window, Alt+Enter or F11 switches to full screen (or start with `--fullscreen`).
@@ -142,7 +149,7 @@ C11 compiler (gcc or clang), GNU make, Python 3 (standard library only, for gene
 
 `libheif1` and `libheif-plugin-libde265`, for HEIC, are not needed to build (FDTP loads them when it opens a HEIC file).
 
-At run time, archives use the `zip`, `unzip`, `lhasa` and `tar` commands. The book mode needs `fonts-noto-cjk` (a recommended package of the .deb).
+At run time, archives use the `zip`, `unzip`, `lhasa` and `tar` commands. The book mode needs `fonts-noto-cjk` (a recommended package of the .deb). Reading aloud needs `open-jtalk`, `open-jtalk-mecab-naist-jdic` and `alsa-utils`, plus `pipewire-bin` for Bluetooth; the .deb depends on the first three and recommends `pipewire-bin`. Without them the reading-aloud keys do nothing and are not shown in the help.
 
 #### Cross-building for the Pomera
 
@@ -159,6 +166,12 @@ Building on the Pomera works but is slow. On an amd64 Debian 13 machine:
 ## Updating
 
 Install the new version over the old one; there is no need to remove it first. Check the current version with `fdtp -v`.
+
+Where the FDTP apt repository is set up (as on the SD image for the Pomera DM250), update with the command below. It also installs the packages that 1.21's reading aloud needs (`open-jtalk` and others).
+
+```sh
+sudo apt update && sudo apt upgrade
+```
 
 If you installed a .deb, install the new one with `sudo apt install ./fdtp_<new-version>-1_armhf.deb`. If you installed from source, get the new source and run `./configure`, `make -j4` and `sudo make install`.
 
@@ -216,7 +229,7 @@ Bug reports in Issues are welcome. Please include:
 
 FDTP is licensed under the **GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)**. See [LICENSE](LICENSE) for the full text. FDTP uses MuPDF and jbig2dec, which are AGPL-3.0-or-later, so FDTP uses a license that can be combined with them.
 
-Third-party components and their licenses are listed in [NOTICE.md](NOTICE.md). The book mode's pictures (`data/book/art/`) are not covered by the AGPL; they may be used only as part of FDTP (NOTICE.md).
+Third-party components and their licenses are listed in [NOTICE.md](NOTICE.md). The book mode's pictures (`data/book/art/`) are not covered by the AGPL; they may be used only as part of FDTP (NOTICE.md). The voices for reading aloud (`data/voices/`) are under CC BY 3.0 (NOTICE.md).
 
 ## Name and look
 
@@ -230,6 +243,7 @@ FDTP is a separate work by a different author. It follows the keys and screens o
 - The authors of the Shinonome fonts. Every character on the screen is drawn with them, except in the book mode.
 - The authors of Noto Serif CJK (Adobe and Google), the book mode's font.
 - The authors of MuPDF (Artifex), expat, zlib, libjpeg-turbo, libpng, giflib, libwebp, FreeType, HarfBuzz, uim, lhasa and Info-ZIP.
+- The authors of Open JTalk and the hts_engine API, and of the voices Mei and Takumi (MMDAgent_Example, Nagoya Institute of Technology), used for reading aloud.
 - The people who opened the way to running Debian on the Pomera DM250.
 
 ## Author

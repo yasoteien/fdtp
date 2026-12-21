@@ -4,6 +4,19 @@ All notable changes to FDTP are recorded in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions have two decimal places (0.01, 0.02, ... 1.00); they do not follow Semantic Versioning.
 
+## [1.21] - 2026-12-21
+
+### Added
+
+- Reading aloud for proofreading: `F4` in the novel editor, `r` in the book mode and in the text viewer read the text sentence by sentence with Open JTalk. The sentence read is shown in the selection's colour; the editor's cursor follows it, the editor and the text viewer scroll a sentence off the screen to the second row, and the book mode turns its pages by itself. Any key stops it (the key does nothing else); the next start goes on from the sentence where it stopped (in the editor, from the cursor). `e` in the book mode after stopping opens the editor at that sentence's line. Ruby is read by its ruby.
+- Synthesis runs ahead of playback (two at a time, up to four pieces of up to 60 characters each, or 60 seconds), on CPU 1 to 3, with the WAV files in `$XDG_RUNTIME_DIR` (never on the SD card). The dictionary is read once in the background when one of the three screens opens.
+- Two voices from MMDAgent_Example 1.8 (Nagoya Institute of Technology, CC BY 3.0): Mei and Takumi, in `data/voices` and installed in `/usr/share/fdtp/voices` (NOTICE.md).
+- Settings: `TTS_VOICE` (`MEI`, `TAKUMI`), `TTS_SPEED` (0.5 to 2.0), `TTS_OUTPUT` (`AUTO`: PipeWire's default, else USB audio; `USB`; `BLUETOOTH`).
+
+### Changed
+
+- The .deb depends on `open-jtalk`, `open-jtalk-mecab-naist-jdic` and `alsa-utils`, and recommends `pipewire-bin`; `sudo apt update && sudo apt upgrade` installs them. Without them reading aloud is not offered (no key, no help rows).
+
 ## [1.20] - 2026-12-17
 
 ### Added

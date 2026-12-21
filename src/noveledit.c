@@ -18,6 +18,7 @@
 #include "raster.h"
 #include "dict_ui.h"
 #include "statefile.h"
+#include "tts.h"
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>
@@ -96,6 +97,11 @@ typedef struct {
     int field_x, field_y; /* caret in the name box, for the candidate list */
     int dict_back;        /* the word box came from the dictionary box (Esc goes back) */
     DebugGlyph dbg[DEBUG_GLYPHS]; size_t ndbg;
+    /* Reading aloud (F4, docs/FDTP_TTS.md 8): the sentence read now, shown
+     * as a selection; the reader's buffers (one line as code points). */
+    int reading;
+    NPos read_a, read_b;
+    uint32_t *read_cp; TtsPos *read_pos; size_t read_cap;
 } Novel;
 
 /* The application's own clipboard, shared by every editor (FDTP_NOVEL.md 4). */
@@ -814,19 +820,34 @@ static const WidgetHelpItem help_items[] = {
     {"", N_("窓では ←→ か Tab で辞書、Shift+←→ で項目、RET で別の語")},
 };
 #define DICT_HELP_ROWS 4
+/* Reading aloud (docs/FDTP_TTS.md 7, 8): before the dictionaries, only when
+ * it can be used. A table of its own, after help_items (tests/check_help.py
+ * reads help_items as the rows always shown). */
+static const WidgetHelpItem reading_help_items[] = {
+    {NULL, N_("読み上げ（推敲用）")},
+    {"F4", N_("カーソルの所（選んでいればその頭）から読み上げる。読んでいる文を選択の色で示す")},
+    {"", N_("何かキーで止まる（そのキーは字を入れない）。カーソルは読んでいた文の頭")},
+};
+#define HELP_ROWS (sizeof(help_items) / sizeof(help_items[0]))
+static const AppSettings *help_settings;   /* the voice the gate looks for (NULL: Mei) */
+#define READING_ROWS (sizeof(reading_help_items) / sizeof(reading_help_items[0]))
 const WidgetHelpItem *noveledit_help(int *count)
 {
-    *count = (int)(sizeof(help_items) / sizeof(help_items[0]));
-    if (!dict_ui_available()) *count -= DICT_HELP_ROWS;
-    static WidgetHelpItem translated[sizeof(help_items) / sizeof(help_items[0])];
-    for (int i = 0; i < *count; ++i) {
-        translated[i].key = help_items[i].key ? T(help_items[i].key) : NULL;
-        translated[i].text = T(help_items[i].text);
+    static WidgetHelpItem translated[HELP_ROWS + READING_ROWS];
+    int n = 0, reading = tts_available(help_settings);
+    for (size_t i = 0; i < HELP_ROWS - DICT_HELP_ROWS; ++i) translated[n++] = help_items[i];
+    if (reading) for (size_t i = 0; i < READING_ROWS; ++i) translated[n++] = reading_help_items[i];
+    if (dict_ui_available()) for (size_t i = HELP_ROWS - DICT_HELP_ROWS; i < HELP_ROWS; ++i) translated[n++] = help_items[i];
+    for (int i = 0; i < n; ++i) {
+        translated[i].key = translated[i].key ? T(translated[i].key) : NULL;
+        translated[i].text = T(translated[i].text);
     }
+    *count = n;
     return translated;
 }
 static void show_help(App *a)
 {
+    help_settings = &a->settings;
     int count;
     const WidgetHelpItem *items = noveledit_help(&count);
     widgets_help(&a->widgets, T("小説エディタのキー"), items, count);
@@ -1208,9 +1229,81 @@ static void dict_menu(Novel *v, App *a)
     dict_input(v, a, text, 0);
     free(text);
 }
+/* ---- reading aloud (F4, docs/FDTP_TTS.md 8) -------------------------------
+ * From the cursor (the start of a selection); the sentence read is shown as
+ * a selection and the cursor goes to its start; a sentence off the screen
+ * is brought to the second row. Any key stops it (the key does nothing
+ * else); the cursor stays at the start of the sentence read. */
+static int read_line(void *ctx, TtsPos at, const uint32_t **cp, const TtsPos **pos, size_t *n, TtsPos *next)
+{
+    Novel *v = ctx;
+    if (at.a >= v->doc.count) return 0;
+    const NLine *l = &v->doc.lines[at.a];
+    size_t off = at.b <= l->len ? (size_t)at.b : l->len, k = 0;
+    if (l->len - off + 1 > v->read_cap) {
+        size_t cap = l->len - off + 1;
+        uint32_t *c = realloc(v->read_cp, cap * sizeof *c);
+        if (c) v->read_cp = c;
+        TtsPos *p = realloc(v->read_pos, cap * sizeof *p);
+        if (p) v->read_pos = p;
+        if (!c || !p) return 0;
+        v->read_cap = cap;
+    }
+    while (off < l->len) {
+        size_t after;
+        uint32_t c = novel_decode(l->s, l->len, off, &after);
+        v->read_cp[k] = c;
+        v->read_pos[k++] = (TtsPos){at.a, off};
+        off = after > off ? after : off + 1;
+    }
+    v->read_pos[k] = (TtsPos){at.a, l->len};
+    *cp = v->read_cp; *pos = v->read_pos; *n = k;
+    *next = (TtsPos){at.a + 1, 0};
+    return 1;
+}
+/* The cursor's row on the screen; else it is put on the second row. */
+static void reading_scroll(Novel *v)
+{
+    update_number_digits(v);
+    clamp_top(v);
+    size_t row; int pos;
+    cursor_row(v, &row, &pos);
+    size_t line = v->top_line, r = v->top_row;
+    for (int count = 0; count < page(v); ++count) {
+        if (line == v->cur.line && r == row) return;
+        if (line > v->cur.line || !step(v, &line, &r, 1)) break;
+    }
+    line = v->cur.line; r = row;
+    step(v, &line, &r, -1);
+    v->top_line = line; v->top_row = r;
+}
+static void reading_start(Novel *v, App *a)
+{
+    if (!tts_available(&a->settings)) return;
+    NPos sa, sb, from = v->cur;
+    if (selection(v, &sa, &sb)) from = sa;
+    v->has_anchor = 0;
+    if (tts_start(&a->settings, v, read_line, v, (TtsPos){from.line, from.off})) { app_notice(a, tts_message()); return; }
+    v->cur = from;
+    v->read_a = v->read_b = from;
+    v->reading = 1;
+    v->goal = -1;
+}
+static void reading_end(Novel *v)
+{
+    v->reading = 0;
+    v->goal = -1;
+}
 static int novel_key(Screen *s, App *a, const Key *k)
 {
     Novel *v = s->self;
+    if (v->reading) {
+        /* Any key stops the reading and is used for nothing else. */
+        tts_stop(v);
+        reading_end(v);
+        ensure_visible(v);
+        return 0;
+    }
     if (v->ask == ASK_DICT && a->widgets.kind == WIDGET_READER) {
         int r = dict_ui_key(&a->widgets, k);
         if (r == DICT_UI_CLOSED) v->ask = ASK_NONE;
@@ -1310,6 +1403,7 @@ static int novel_key(Screen *s, App *a, const Key *k)
     case KF1: show_help(a); break;
     case KF2: open_convert(v, a); break;
     case KF3: dict_menu(v, a); break;
+    case KF4: reading_start(v, a); break;
     case KRET: insert(v, a, "\n", 1, EDIT_NONE); break;
     case KTAB: insert(v, a, "\t", 1, EDIT_TYPE); break;
     case KBS: erase(v, a, 0); break;
@@ -1328,6 +1422,22 @@ static int novel_key(Screen *s, App *a, const Key *k)
 static void novel_tick(Screen *s, App *a, double now)
 {
     Novel *v = s->self;
+    if (v->reading) {
+        TtsPos from, to;
+        switch (tts_poll(v, &from, &to)) {
+        case TTS_SENTENCE:
+            v->read_a = novel_doc_clamp(&v->doc, (NPos){(size_t)from.a, (size_t)from.b});
+            v->read_b = novel_doc_clamp(&v->doc, (NPos){(size_t)to.a, (size_t)to.b});
+            v->cur = v->read_a;
+            reading_scroll(v);
+            a->changed = 1;
+            break;
+        case TTS_BAND: a->changed = 1; break;
+        case TTS_END: reading_end(v); a->changed = 1; break;
+        case TTS_ERROR: reading_end(v); app_notice(a, tts_message()); break;
+        default: break;
+        }
+    } else tts_reap();
     if (v->autosave_pending && now - v->change_time >= AUTOSAVE_SECONDS) {
         write_autosave(v);
         v->autosave_pending = 0;
@@ -1381,7 +1491,8 @@ static void draw_row(Novel *v, Canvas *c, size_t line, size_t r, int slot)
             h = half && u->form == NG_ROTATE ? 12 : 24;
         } else { x = bx + u->pos; y = by; w = half ? 12 : 24; h = 24; }
         if (u->code == ' ' && u->adv == 48) { if (v->vertical) h = 48; else w = 48; }
-        int selected = u->off >= s0 && u->off < s1;
+        int selected = (u->off >= s0 && u->off < s1) ||
+                       (v->reading && npos_cmp((NPos){line, u->off}, v->read_a) >= 0 && npos_cmp((NPos){line, u->off}, v->read_b) < 0);
         int reverse = selected || (u->flags & NU_PREEDIT_HL);
         int color = reverse ? BG : u->color;
         if (reverse) ng_fill(c, x, y, w, h, rgb(WHITE));
@@ -1453,6 +1564,11 @@ static void draw_bands(Novel *v, App *a, Canvas *c, Cells *cells)
                                     {"^T", T("縦横")}, {"^L", T("番号")}, {"^R", T("ルビ")}, {"Esc", T("終了")}};
     frame_keys(cells, 6, keys, 9);
     int row23 = 0;
+    if (v->reading) {
+        row23 = 1;
+        for (int x = 0; x < FD_COLS; ++x) cells_put(cells, x, FD_LINE, ' ', WHITE, BG);
+        cells_text(cells, 2, FD_LINE, tts_band(), YELLOW, BG, FD_COLS - 2);
+    }
     if (v->prompt != P_NONE) {
         row23 = 1;
         for (int x = 0; x < FD_COLS; ++x) cells_put(cells, x, FD_LINE, ' ', WHITE, BG);
@@ -1563,6 +1679,8 @@ static void novel_draw(Screen *s, App *a, Canvas *c, Cells *cells)
 static void novel_destroy(Screen *s)
 {
     Novel *v = s->self;
+    tts_stop(v);
+    free(v->read_cp); free(v->read_pos);
     novel_doc_free(&v->doc);
     nl_free(&v->lay);
     ime_close(v->ime);
@@ -1616,6 +1734,7 @@ Screen *noveledit_create(App *app, const char *path)
     int mode = state_get(v->state, v->path);
     v->vertical = mode >= 0 && (mode & STATE_VERTICAL);
     v->numbers = mode >= 0 && (mode & STATE_NUMBERS);
+    tts_warm(&app->settings);
     struct stat st;
     if (v->autosave && !stat(v->autosave, &st) && S_ISREG(st.st_mode)) open_prompt(v, P_RECOVER, NULL);
     else if (fresh) app_notice(app, T("新しいファイルです"));
@@ -1667,11 +1786,11 @@ size_t noveledit_debug(Screen *screen, char *out, size_t cap)
     size_t n = (size_t)snprintf(out, cap,
         "{\"path\":\"%s\",\"name\":\"%s\",\"ask\":%d,\"line\":%zu,\"off\":%zu,\"selection\":%s,\"sel\":[%zu,%zu,%zu,%zu],"
         "\"vertical\":%d,\"numbers\":%d,\"number_digits\":%d,\"modified\":%d,\"encoding\":\"%s\",\"lines\":%zu,\"top\":[%zu,%zu],"
-        "\"prompt\":%d,\"input\":\"%s\",\"query\":\"%s\",\"ime\":\"%s\",\"caret\":[%d,%d,%d],\"glyphs\":[",
+        "\"prompt\":%d,\"input\":\"%s\",\"query\":\"%s\",\"ime\":\"%s\",\"caret\":[%d,%d,%d],\"reading\":[%d,%zu,%zu,%zu,%zu],\"glyphs\":[",
         name, title, v->ask, v->cur.line, v->cur.off, sel ? "true" : "false", sa.line, sa.off, sb.line, sb.off,
         v->vertical, v->numbers, v->number_digits, novel_doc_modified(&v->doc), jis_encoding_name(v->doc.encoding), v->doc.count,
         v->top_line, v->top_row, (int)v->prompt, input, query, ime_label(v->ime),
-        v->caret_visible, v->caret_x, v->caret_y);
+        v->caret_visible, v->caret_x, v->caret_y, v->reading, v->read_a.line, v->read_a.off, v->read_b.line, v->read_b.off);
     for (size_t i = 0; i < v->ndbg && n + 64 < cap; ++i) {
         if (n + 64 + 8 * 4096 + 64 >= cap) break;
         const DebugGlyph *g = &v->dbg[i];

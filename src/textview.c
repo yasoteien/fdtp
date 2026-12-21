@@ -7,6 +7,7 @@
 #include "i18n.h"
 #include "jis.h"
 #include "font24.h"
+#include "tts.h"
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/stat.h>
@@ -39,6 +40,13 @@ typedef struct {
     size_t cache_n, top, horizontal, known, total, total_lines, count, capacity;
     Position *checkpoints;
     JisEncoding encoding, detected;
+    /* Reading aloud (r, docs/FDTP_TTS.md 8): the sentence read now as byte
+     * offsets [read_a, read_b), shown reversed; where it stopped (resume);
+     * the reader's buffers (one line as code points). */
+    int reading, has_resume;
+    off_t read_a, read_b;
+    TtsPos resume;
+    uint32_t *read_cp; TtsPos *read_pos; size_t read_cap;
 } TextView;
 
 /* Order of the c window; index 0 is automatic detection. */
@@ -84,11 +92,13 @@ static uint32_t peek(TextView *v, off_t off, unsigned state, off_t *after, unsig
     }
     *after=off; *after_state=state; return cp;
 }
-static void glyph(TextView *v,Cells *c,int row,size_t col,size_t left,uint32_t cp,int color)
+static void glyph(TextView *v,Cells *c,int row,size_t col,size_t left,uint32_t cp,int color,off_t at)
 {
     int width=font24_width(cp);
+    /* The sentence read aloud: reversed, as a selection. */
+    int lit=v->reading && at>=v->read_a && at<v->read_b;
     if(c && col>=left && col-left+(size_t)width<=body_width(v))
-        cells_put(c,(int)(col-left)+body_left(v),row,cp,color,BG);
+        cells_put(c,(int)(col-left)+body_left(v),row,cp,lit ? BG : color,lit ? WHITE : BG);
 }
 static int newline(TextView *v, Position *p, uint32_t cp, off_t after, unsigned state)
 {
@@ -107,7 +117,7 @@ static Position next_row(TextView *v,Position p,Cells *c,int row)
     size_t x=0, left=v->wrap ? 0 : v->horizontal, width_limit=body_width(v);
     while(p.off<v->size || p.tab) {
         if(p.tab) {
-            glyph(v,c,row,x,left,' ',WHITE); ++x; ++p.col; --p.tab;
+            glyph(v,c,row,x,left,' ',WHITE,p.off-1); ++x; ++p.col; --p.tab;
             if(v->wrap && x==width_limit) return p;
             continue;
         }
@@ -120,9 +130,9 @@ static Position next_row(TextView *v,Position p,Cells *c,int row)
         int width=control ? 2 : font24_width(cp);
         if(v->wrap && x+(size_t)width>width_limit) return p;
         if(control) {
-            glyph(v,c,row,x,left,'^',CYAN);
-            glyph(v,c,row,x+1,left,cp==127 ? '?' : cp+64,CYAN);
-        } else glyph(v,c,row,x,left,cp,WHITE);
+            glyph(v,c,row,x,left,'^',CYAN,p.off);
+            glyph(v,c,row,x+1,left,cp==127 ? '?' : cp+64,CYAN,p.off);
+        } else glyph(v,c,row,x,left,cp,WHITE,p.off);
         x+=(size_t)width; p.col+=(size_t)width; p.off=after; p.state=state;
         if(v->wrap && x==width_limit) {
             /* A newline immediately after a full row does not add a blank row. */
@@ -274,6 +284,7 @@ static void set_encoding(TextView *v, JisEncoding encoding)
     v->encoding=encoding; v->start=(off_t)jis_bom_length(head,n,encoding);
     number_width(v);
     reset_index(v); v->top=0; v->horizontal=0; v->match=-1;
+    v->has_resume=0;   /* the places were in the other encoding */
 }
 /* Keeps the line on top when the row width changes. */
 static void relayout(TextView *v)
@@ -282,9 +293,83 @@ static void relayout(TextView *v)
     reset_index(v); v->horizontal=0; v->match=-1;
     reveal_offset(v,at);
 }
+/* ---- reading aloud (r, docs/FDTP_TTS.md 8) ---------------------------------
+ * From where it stopped when that is on the screen, else from the top row.
+ * The places are byte offsets with the decoder's state. A line longer than
+ * READ_LINE characters is read in parts of that many. */
+#define READ_LINE 4096
+static int read_line(void *ctx,TtsPos at,const uint32_t **cp,const TtsPos **pos,size_t *n,TtsPos *next)
+{
+    TextView *v=ctx;
+    off_t off=(off_t)at.a; unsigned state=(unsigned)at.b;
+    if(off>=v->size) return 0;
+    if(!v->read_cp) {
+        v->read_cp=malloc((READ_LINE+1)*sizeof(*v->read_cp)); v->read_pos=malloc((READ_LINE+1)*sizeof(*v->read_pos));
+        if(!v->read_cp || !v->read_pos) { free(v->read_cp); free(v->read_pos); v->read_cp=NULL; v->read_pos=NULL; return 0; }
+        v->read_cap=READ_LINE;
+    }
+    size_t k=0;
+    for(;;) {
+        off_t after; unsigned st;
+        uint32_t c=peek(v,off,state,&after,&st);
+        if(c==JIS_NO_SCALAR) { off=v->size; v->read_pos[k]=(TtsPos){(uint64_t)off,state}; *next=v->read_pos[k]; break; }
+        if(c=='\r' || c=='\n') {
+            v->read_pos[k]=(TtsPos){(uint64_t)off,state};
+            Position p={off,0,0,0,state};
+            newline(v,&p,c,after,st);
+            *next=(TtsPos){(uint64_t)p.off,p.state};
+            break;
+        }
+        if(k==v->read_cap) { v->read_pos[k]=(TtsPos){(uint64_t)off,state}; *next=v->read_pos[k]; break; }
+        v->read_cp[k]=c; v->read_pos[k++]=(TtsPos){(uint64_t)off,state};
+        off=after; state=st;
+    }
+    *cp=v->read_cp; *pos=v->read_pos; *n=k; return 1;
+}
+/* The display rows shown begin at top.off and end before the returned offset. */
+static off_t shown_end(TextView *v)
+{
+    Position e=position(v,v->top+ROWS);
+    return e.off>=v->size ? v->size+1 : e.off;
+}
+static void reading_scroll(TextView *v)
+{
+    Position top=position(v,v->top);
+    if(v->read_a>=top.off && v->read_a<shown_end(v)) return;
+    reveal_offset(v,v->read_a);
+    if(v->top) --v->top;
+}
+static void reading_start(TextView *v,App *app)
+{
+    if(!tts_available(&app->settings)) return;
+    Position top=position(v,v->top);
+    TtsPos from={(uint64_t)top.off,top.state};
+    if(v->has_resume && (off_t)v->resume.a>=top.off && (off_t)v->resume.a<shown_end(v)) from=v->resume;
+    if(tts_start(&app->settings,v,read_line,v,from)) { app_notice(app,tts_message()); return; }
+    v->reading=1; v->read_a=v->read_b=(off_t)from.a; v->resume=from; v->has_resume=1;
+}
+static void text_tick(Screen *s,App *app,double now)
+{
+    (void)now; TextView *v=s->self;
+    if(!v->reading) { tts_reap(); return; }
+    TtsPos from,to;
+    switch(tts_poll(v,&from,&to)) {
+    case TTS_SENTENCE:
+        v->read_a=(off_t)from.a; v->read_b=(off_t)to.a; v->resume=from;
+        reading_scroll(v); app->changed=1; break;
+    case TTS_BAND: app->changed=1; break;
+    case TTS_END: v->reading=0; v->has_resume=0; app->changed=1; break;
+    case TTS_ERROR: v->reading=0; app_notice(app,tts_message()); break;
+    default: break;
+    }
+}
 static int text_key(Screen *s,App *app,const Key *k)
 {
     TextView *v=s->self;
+    if(v->reading) {
+        /* Any key stops the reading and is used for nothing else. */
+        tts_stop(v); v->reading=0; return 0;
+    }
     if(v->searching) {
         WidgetResult r=widgets_key(&app->widgets,k);
         if(r==WIDGET_ACCEPT) {
@@ -324,6 +409,7 @@ static int text_key(Screen *s,App *app,const Key *k)
     case 'w': v->wrap=!v->wrap; relayout(v); break;
     case '/': widgets_input(&app->widgets,T("検索"),v->query,NULL); v->searching=1; break;
     case 'n': find(v,app,0,0); break;
+    case 'r': reading_start(v,app); break;
     case 'N': find(v,app,1,0); break;
     }
     if(v->failed) app_notice(app,T("ファイルの読み込みに失敗しました"));
@@ -359,10 +445,11 @@ static void text_draw(Screen *s,App *app,Canvas *canvas,Cells *c)
     const char *bands[]={" Top  ","Bottom","Search"," Next "," Code "," Wrap ","#Line "," Quit "};
     int hot[]={1,0,0,1,1,1,0,1};
     for(int i=0;i<8;++i) cells_band_item(c,2+i*10,6,bands[i],hot[i]);
+    if(v->reading) cells_text(c,2,FD_LINE,tts_band(),YELLOW,BG,FD_COLS-2);
 }
 static void text_destroy(Screen *s)
 {
-    TextView *v=s->self; close(v->fd); free(v->path); free(v->checkpoints); free(v);
+    TextView *v=s->self; tts_stop(v); close(v->fd); free(v->path); free(v->checkpoints); free(v->read_cp); free(v->read_pos); free(v);
 }
 Screen *textview_create(App *app,const char *path)
 {
@@ -395,7 +482,7 @@ Screen *textview_create(App *app,const char *path)
         }
     }
     v->detected=jis_detect_all(sample,sampled);
-    v->screen=(Screen){v,text_key,text_draw,0,NULL,text_destroy};
+    v->screen=(Screen){v,text_key,text_draw,0,text_tick,text_destroy};
     if(!v->path || n<0) {
         text_destroy(&v->screen); app_notice(app,T("ファイルを読み込めません")); return NULL;
     }
@@ -403,5 +490,6 @@ Screen *textview_create(App *app,const char *path)
     if(v->failed) {
         text_destroy(&v->screen); app_notice(app,T("ファイルを読み込めません")); return NULL;
     }
+    tts_warm(&app->settings);
     return &v->screen;
 }

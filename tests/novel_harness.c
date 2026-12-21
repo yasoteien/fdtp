@@ -5,13 +5,15 @@
 /* Headless entrance for the novel editor tests (tests/check_novel.py):
  *   novel-harness FILE SCRIPT PREFIX
  * Opens FILE in noveledit, runs the key script (the .keys syntax; WAIT
- * advances the virtual clock and ticks), and for every SNAP writes
+ * advances the virtual clock and ticks, REALWAIT lets real time pass with
+ * ticks), and for every SNAP writes
  * PREFIX-NNN.ppm and prints one JSON line with the editor state. */
 #include "noveledit.h"
 #include "app.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static void json_text(const char *s)
 {
@@ -50,6 +52,21 @@ int main(int argc, char **argv)
         if (e.kind == SCRIPT_END) break;
         if (e.kind == SCRIPT_ERROR) { fprintf(stderr, "script: %s\n", script.error); rc = 2; break; }
         if (e.kind == SCRIPT_WAIT) { app_tick(a, a->now + e.seconds); continue; }
+        if (e.kind == SCRIPT_REALWAIT) {
+            /* Real time passes, ticking every 10 ms (the children of reading
+             * aloud, tests/check_tts.py): the clock moves with it. */
+            struct timespec t0, t;
+            clock_gettime(CLOCK_MONOTONIC, &t0);
+            double start = a->now;
+            for (double elapsed = 0; elapsed < e.seconds;) {
+                struct timespec pause = {0, 10000000};
+                nanosleep(&pause, NULL);
+                clock_gettime(CLOCK_MONOTONIC, &t);
+                elapsed = t.tv_sec - t0.tv_sec + (t.tv_nsec - t0.tv_nsec) / 1e9;
+                app_tick(a, start + elapsed);
+            }
+            continue;
+        }
         if (e.kind == SCRIPT_KEY) {
             if (!app_top(a)) { fprintf(stderr, "key after the editor closed\n"); rc = 4; break; }
             app_key(a, &e.key);

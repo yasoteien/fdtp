@@ -30,7 +30,8 @@
 # /usr/share/icons/hicolor/NxN/apps/fdtp.png; /usr/share/doc/fdtp/ (README,
 # NOTICE, copyright with the AGPL text, changelog.Debian.gz, the manual's
 # PDFs when there are any); /usr/share/fdtp/book/ (the book mode's
-# pictures); /usr/share/fdtp/pomera/ (the Pomera scripts) and
+# pictures); /usr/share/fdtp/voices/ (reading aloud's voices and their
+# COPYRIGHT files); /usr/share/fdtp/pomera/ (the Pomera scripts) and
 # /usr/sbin/fdtp-pomera-setup (pomera/pomera_setup.sh).
 # This file is part of FDTP (File & Directory Tool for Pomera).
 # SPDX-FileCopyrightText: 2026 yasoteien
@@ -160,8 +161,12 @@ done
 DEPENDS=$(printf '%s\n' $PKGS | sort -u | paste -sd, - | sed 's/,/, /g')
 # Each must be a package of Debian 13 for ARCH (apt's lists; not installed).
 if dpkg --print-architecture | grep -qx "$ARCH" || dpkg --print-foreign-architectures | grep -qx "$ARCH"; then
-	for p in $(printf '%s\n' $PKGS | sort -u) zip unzip lhasa; do
+	for p in $(printf '%s\n' $PKGS | sort -u) zip unzip lhasa open-jtalk alsa-utils pipewire-bin; do
 		apt-cache show "$p:$ARCH" >/dev/null 2>&1 || die "apt does not know $p for $ARCH"
+	done
+	# Architecture: all (reading aloud's dictionary): by its name alone.
+	for p in open-jtalk-mecab-naist-jdic; do
+		apt-cache show "$p" >/dev/null 2>&1 || die "apt does not know $p"
 	done
 	echo "  apt knows all of them for $ARCH"
 else
@@ -226,6 +231,14 @@ ART=$(first "$APP/data/book/art" "$APP/book/art")
 for f in "$ART"/*.rgba; do
 	[ -f "$f" ] || die "$ART: no *.rgba"
 	inst 644 "$f" "/usr/share/fdtp/book/$(basename "$f")"
+done
+# Reading aloud's voices (MMDAgent_Example 1.8, CC BY 3.0; NOTICE.md and
+# copyright): where tts.c looks first.
+VOICES=$(first "$APP/data/voices" "$APP/share/voices")
+[ -n "$VOICES" ] || die "$APP: share/voices (data/voices) missing"
+for f in mei_normal.htsvoice takumi_normal.htsvoice COPYRIGHT.mei.txt COPYRIGHT.takumi.txt; do
+	[ -f "$VOICES/$f" ] || die "$VOICES/$f missing"
+	inst 644 "$VOICES/$f" "/usr/share/fdtp/voices/$f"
 done
 for s in postinst prerm; do install -m 755 "$PKGDIR/$s" "$STAGE/DEBIAN/$s"; done
 SIZE=$(du -sk --exclude=DEBIAN "$STAGE" | cut -f1)

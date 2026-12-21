@@ -30,6 +30,17 @@ License: other
  redistributed only as part of FDTP, and may not be used apart from FDTP,
  in other software, documents or works.
 
+Files: usr/share/fdtp/voices/*
+Copyright: 2009-2018 Nagoya Institute of Technology, Department of Computer Science (Mei)
+           2017-2018 Nagoya Institute of Technology, Department of Computer Science (Takumi)
+License: CC-BY-3.0
+ The voices for reading aloud, mei_normal.htsvoice (HTS Voice "Mei") and
+ takumi_normal.htsvoice (HTS Voice "Takumi"), from MMDAgent_Example 1.8,
+ released by the MMDAgent Project Team (http://www.mmdagent.jp/), unchanged.
+ Their COPYRIGHT.txt files are installed beside them as COPYRIGHT.mei.txt
+ and COPYRIGHT.takumi.txt. They are licensed under the Creative Commons
+ Attribution 3.0 license: https://creativecommons.org/licenses/by/3.0/
+
 Files: data/fonts/*
 Copyright: Yasuyuki Furukawa <yasu@on.cs.keio.ac.jp>
            2001-2004 /efont/ Project.

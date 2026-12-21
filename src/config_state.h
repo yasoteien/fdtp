@@ -8,7 +8,7 @@
 #include "commands.h"
 #include "novel_format.h"
 /* EDITOR ... FILETYPE, NOVEL_WORD_RUBY, then NOVEL_FORMAT_<NAME> (novel_format.h),
- * then LOCALSEND_OFFICIAL, BOOK_FONT, BOOK_DRAFTS, BOOK_SIZE, BOOK_EPISODE_MARK, LOCALSEND_ALIAS, LANGUAGE, SCREENSIZE (WIDE_NOTES.md), AWAKE_MINUTES (revision 1 item 28),
+ * then LOCALSEND_OFFICIAL, BOOK_FONT, BOOK_DRAFTS, BOOK_SIZE, BOOK_EPISODE_MARK, TTS_VOICE, TTS_SPEED, TTS_OUTPUT, LOCALSEND_ALIAS, LANGUAGE, SCREENSIZE (WIDE_NOTES.md), AWAKE_MINUTES (revision 1 item 28),
  * SPLIT_SIZE (item 37) and UNDO_LEVELS (item 38). LANGUAGE precedes the
  * screen/awake/split/undo group to preserve its END-relative navigation. */
 #define CONFIG_BASE_VARIABLES 9
@@ -25,7 +25,14 @@
 /* BOOK_EPISODE_MARK: a Kakuyomu zip to the publisher's Word, the line between
  * episodes (the default ◇; TITLE keeps the episode titles; empty: a blank line). */
 #define CONFIG_BOOK_EPISODE_MARK (CONFIG_BOOK_SIZE + 1)
-#define CONFIG_LOCALSEND (CONFIG_BOOK_EPISODE_MARK + 1)
+/* Reading aloud (docs/FDTP_TTS.md 6): TTS_VOICE (MEI / TAKUMI), TTS_SPEED
+ * (0.5 .. 2.0), TTS_OUTPUT (AUTO / USB / BLUETOOTH). Before LOCALSEND_ALIAS,
+ * so that the rows from LOCALSEND_ALIAS to the end keep their places from
+ * END, and those before them from the top. */
+#define CONFIG_TTS_VOICE (CONFIG_BOOK_EPISODE_MARK + 1)
+#define CONFIG_TTS_SPEED (CONFIG_TTS_VOICE + 1)
+#define CONFIG_TTS_OUTPUT (CONFIG_TTS_SPEED + 1)
+#define CONFIG_LOCALSEND (CONFIG_TTS_OUTPUT + 1)
 #define CONFIG_LANGUAGE (CONFIG_LOCALSEND + 1)
 #define CONFIG_SCREENSIZE (CONFIG_LANGUAGE + 1)
 #define CONFIG_AWAKE (CONFIG_SCREENSIZE + 1)

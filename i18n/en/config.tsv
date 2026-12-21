@@ -46,3 +46,6 @@ Mac で公式の LocalSend とぶつかった時: ask（聞く）/ fdtm（常に
 1 = カクヨムの zip の下書きの話も本に入れる	1 = put the draft episodes of a Kakuyomu zip in the book too
 装丁本モードの字の大きさの既定（16〜24 の偶数。既定 20）	The book mode's default font size (an even number, 16 to 24; default 20)
 カクヨムの zip を出版社向けの Word にする時の話の区切り（既定 ◇。TITLE = 話の題を残す、空 = 空行だけ）	The line between episodes when a Kakuyomu zip goes to the publisher's Word (default ◇; TITLE keeps the episode titles; empty: a blank line)
+読み上げの声: MEI（女性）/ TAKUMI（若い男性）。RET で切替	Voice for reading aloud: MEI (female) / TAKUMI (young male). RET switches
+読み上げの速さ（0.5〜2.0。既定 1.0）	Speed of reading aloud (0.5 to 2.0; default 1.0)
+読み上げの音声の出力先: AUTO（PipeWire の既定、無ければ USB）/ USB（USB オーディオ）/ BLUETOOTH。RET で切替	Audio output for reading aloud: AUTO (PipeWire default, else USB) / USB (USB audio) / BLUETOOTH. RET switches

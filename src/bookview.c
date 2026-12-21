@@ -26,6 +26,7 @@
 #include "noveledit.h"
 #include "raster.h"
 #include "statefile.h"
+#include "tts.h"
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -145,6 +146,13 @@ typedef struct {
      * e edits that day while that spread is shown (short days share one). */
     int picked_ymd;
     size_t picked_cur;
+    /* Reading aloud (r, docs/FDTP_TTS.md 8): the sentence read now (tinted),
+     * where it stopped (r goes on from there, e opens the editor there, while
+     * that spread is shown); the reader's places for one block. */
+    int reading, has_resume;
+    BookPos read_a, read_b, resume;
+    TtsPos *read_pos;
+    size_t read_cap;
 } BookView;
 
 static void origin(int *ox, int *oy)
@@ -554,6 +562,7 @@ static int reopen_year(BookView *v, App *a, int year)
     char *k = strdup(key);
     if (k) { free(v->key); v->key = k; }
     v->nmarks = 0;
+    v->has_resume = 0;   /* another year's blocks */
     v->anchor_set = 1;
     v->anchor_cover = 1;
     state_load(v);
@@ -871,6 +880,7 @@ static BookPos find_place(Book *bk, const SrcPlace *p)
     return (BookPos){k, p->ch < len ? p->ch : len};
 }
 static size_t entry_of_day(const BookView *v, int ymd);
+static int resume_shown(const BookView *v);
 static void open_editor(BookView *v, App *a)
 {
     Book *bk = v->bk;
@@ -880,6 +890,8 @@ static void open_editor(BookView *v, App *a)
     }
     BookPos pos;
     int at = place(v, &pos);
+    /* After reading aloud: the sentence where it stopped, on this spread. */
+    if (resume_shown(v)) { pos = v->resume; at = 1; }
     SrcPlace here;
     memset(&here, 0, sizeof here);
     here.line = 1;
@@ -929,6 +941,7 @@ static void open_editor(BookView *v, App *a)
 static void back_from_editor(BookView *v, App *a)
 {
     v->editing = 0;
+    v->has_resume = 0;   /* the blocks may have moved: r starts from the spread again */
     Book *nb = NULL;
     char err[512] = "";
     if (book_open(v->bk->path, &v->opt, v->bk->source == BOOK_DIARY ? v->bk->year : 0, &nb, err, sizeof err)) {
@@ -1218,7 +1231,10 @@ static void draw_spread(const BookView *v, Canvas *c, int ox, int oy)
         if (p >= v->pages.n) continue;
         int right = book_page_is_right(g, p), x = ox + (right ? FOLD_X : LEFT_X);
         draw_paper(v, c, paper_kind(v->pages.p[p].kind), right, x, oy);
+        /* The sentence read aloud: the selection's colour, thin over the paper. */
+        if (v->reading) book_draw_highlight(v->read_a, v->read_b, SELECT, 96);
         book_draw_page(c, v->bk, v->font, &v->pages, p, x, oy, right, ink);
+        book_draw_highlight((BookPos){0, 0}, (BookPos){0, 0}, 0, 0);
         drawn[right] = 1;
     }
     /* The last page alone: the other side of the leaf is empty paper. */
@@ -1636,7 +1652,10 @@ static void draw_shelf(BookView *v, Canvas *c)
     int hw = text_w(v, hint);
     text(v, c, ox + (SCREEN_W - hw) / 2, oy + SHELF_Y + 26, hint, UI_INK, -1);
 }
-static void draw_help(const BookView *v, Canvas *c, int ox, int oy)
+static const HelpRow reading_keys[] = {
+    {"r", N_("読み上げる（自動でめくる。何かキーで止まる）")},
+};
+static void draw_help(const BookView *v, App *a, Canvas *c, int ox, int oy)
 {
     int x = ox + 16, y = oy + 12, w = SCREEN_W - 32, h = SCREEN_H - 24;
     popup(c, x, y, w, h);
@@ -1647,6 +1666,11 @@ static void draw_help(const BookView *v, Canvas *c, int ox, int oy)
     for (size_t i = 0; i < sizeof help_keys / sizeof *help_keys; ++i) {
         text(v, c, kx, top + row * pitch, T(help_keys[i].key), UI_INK, dx - kx - 6);
         row += wrapped(v, c, dx, top + row * pitch, pitch, T(help_keys[i].text), fx - dx - 30);
+    }
+    /* Only when it can be used (docs/FDTP_TTS.md 7). */
+    for (size_t i = 0; tts_available(&a->settings) && i < sizeof reading_keys / sizeof *reading_keys; ++i) {
+        text(v, c, kx, top + row * pitch, T(reading_keys[i].key), UI_INK, dx - kx - 6);
+        row += wrapped(v, c, dx, top + row * pitch, pitch, T(reading_keys[i].text), fx - dx - 30);
     }
     fill(c, fx - 14, top, 1, h - 60, UI_INK, 90);
     text(v, c, fx, top, T("対応する書式"), GOLD, -1);
@@ -1673,10 +1697,11 @@ static void debug_line(const BookView *v)
     if (!f) return;
     fprintf(f, "{\"ready\":%d,\"cur\":%zu,\"n\":%zu,\"vertical\":%d,\"px\":%d,\"contrast\":%d,\"mode\":%d,\"ask\":%d,"
                "\"toc_sel\":%zu,\"toc_top\":%zu,\"ntoc\":%zu,\"current\":%ld,\"source\":%d,\"year\":%d,\"dirty\":%d,\"mark_sel\":%d,"
-               "\"shelf\":%d,\"shelf_sel\":%d,\"cal\":[%d,%d],\"editing\":%d,\"years\":[",
+               "\"shelf\":%d,\"shelf_sel\":%d,\"cal\":[%d,%d],\"editing\":%d,\"reading\":[%d,%zu,%zu,%zu,%zu,%d,%zu,%zu],\"years\":[",
             v->ready, v->cur, v->pages.n, v->vertical, v->px, v->contrast, v->mode, v->ask, v->toc_sel, v->toc_top, v->ntoc,
             v->ready ? (long)(current_entry(v, 0) == NONE ? -1 : (long)current_entry(v, 0)) : -1L, (int)v->bk->source, v->bk->year, v->dirty, v->mark_sel,
-            v->shelf, v->shelf_sel, v->cal_m, v->cal_d, v->editing);
+            v->shelf, v->shelf_sel, v->cal_m, v->cal_d, v->editing, v->reading, v->read_a.block, v->read_a.ch,
+            v->read_b.block, v->read_b.ch, v->has_resume, v->resume.block, v->resume.ch);
     for (int i = 0; i < v->nyears; ++i) fprintf(f, "%s[%d,%zu]", i ? "," : "", v->years[i], v->year_days[i]);
     fprintf(f, "],\"marks\":[");
     for (int i = 0; i < v->nmarks; ++i)
@@ -1716,7 +1741,12 @@ static void book_draw(Screen *s, App *a, Canvas *c, Cells *cells)
         else draw_cover(v, c, ox, oy);
         draw_column(v, c, ox, oy);
         if (v->mode == MODE_MARKS) draw_marks(v, c, ox, oy);
-        if (v->mode == MODE_HELP) draw_help(v, c, ox, oy);
+        if (v->mode == MODE_HELP) draw_help(v, a, c, ox, oy);
+        if (v->reading) {
+            /* The band in the bottom margin of the spread. */
+            fill(c, ox + LEFT_X, oy + SCREEN_H - 24, FOLD_X + PAGE_W - LEFT_X, 22, POPUP, 235);
+            text(v, c, ox + LEFT_X + 10, oy + SCREEN_H - 22, tts_band(), UI_INK, FOLD_X + PAGE_W - LEFT_X - 20);
+        }
     }
     debug_line(v);
     /* The boxes of App's widgets (an input, an information box) over it. */
@@ -1767,9 +1797,113 @@ static int key_marks(BookView *v, App *a, const Key *k)
     }
     return 0;
 }
+/* ---- reading aloud (r, docs/FDTP_TTS.md 8) ------------------------------------
+ * The body's blocks (paragraphs, quotations, chapter and episode headings),
+ * the places (block, code point). The pages turn by themselves to the
+ * spread of each sentence; any key stops it. */
+static int body_block(const Block *b)
+{
+    return b->text && (b->kind == BK_PARA || b->kind == BK_QUOTE || b->kind == BK_CHAPTER || b->kind == BK_EPISODE);
+}
+static int read_block(void *ctx, TtsPos at, const uint32_t **cp, const TtsPos **pos, size_t *n, TtsPos *next)
+{
+    BookView *v = ctx;
+    const Book *bk = v->bk;
+    size_t i = (size_t)at.a, ch = (size_t)at.b;
+    while (i < bk->n && !body_block(&bk->b[i])) { ++i; ch = 0; }
+    if (i >= bk->n) return 0;
+    const Block *b = &bk->b[i];
+    if (ch > b->len) ch = b->len;
+    size_t len = b->len - ch;
+    if (len + 1 > v->read_cap) {
+        TtsPos *p = realloc(v->read_pos, (len + 1) * sizeof *p);
+        if (!p) return 0;
+        v->read_pos = p;
+        v->read_cap = len + 1;
+    }
+    for (size_t k = 0; k <= len; ++k) v->read_pos[k] = (TtsPos){i, ch + k};
+    *cp = b->text + ch;
+    *pos = v->read_pos;
+    *n = len;
+    *next = (TtsPos){i + 1, 0};
+    return 1;
+}
+/* The first sentence that begins at or after pos (a page may begin in the
+ * middle of one). */
+static BookPos sentence_from(const BookView *v, BookPos pos)
+{
+    const Book *bk = v->bk;
+    if (pos.block >= bk->n || !pos.ch) return pos;
+    const Block *b = &bk->b[pos.block];
+    if (!b->text || pos.ch >= b->len) return (BookPos){pos.block + 1, 0};
+    /* After the paragraph's indentation, or after a sentence's end: a start. */
+    size_t q = pos.ch;
+    while (q > 0 && (b->text[q - 1] == 0x3000 || b->text[q - 1] == ' ' || b->text[q - 1] == '\t')) --q;
+    uint32_t prev = q ? b->text[q - 1] : 0;
+    int ended = !q || prev == 0x3002 || prev == 0xff01 || prev == 0xff1f || prev == '!' || prev == '?' ||
+                prev == 0x300d || prev == 0x300f || prev == 0xff09;
+    if (ended) return pos;
+    for (size_t k = pos.ch; k < b->len; ++k) {
+        uint32_t c = b->text[k];
+        if (c == 0x3002 || c == 0xff01 || c == 0xff1f || c == '!' || c == '?') {
+            ++k;
+            while (k < b->len && (b->text[k] == 0x300d || b->text[k] == 0x300f || b->text[k] == 0xff09 ||
+                                  b->text[k] == 0x3002 || b->text[k] == 0xff01 || b->text[k] == 0xff1f)) ++k;
+            return k < b->len ? (BookPos){pos.block, k} : (BookPos){pos.block + 1, 0};
+        }
+    }
+    return (BookPos){pos.block + 1, 0};
+}
+static int resume_shown(const BookView *v)
+{
+    return v->has_resume && v->ready && page_of(v, v->resume) == v->cur;
+}
+static void reading_start(BookView *v, App *a)
+{
+    if (!tts_available(&a->settings) || !v->ready) return;
+    BookPos from = {0, 0};
+    if (resume_shown(v)) from = v->resume;
+    else if (v->cur) { place(v, &from); from = sentence_from(v, from); }
+    if (tts_start(&a->settings, v, read_block, v, (TtsPos){from.block, from.ch})) { info(a, tts_message()); return; }
+    v->reading = 1;
+    v->read_a = v->read_b = from;
+}
+static void reading_stop(BookView *v, App *a)
+{
+    tts_stop(v);
+    v->reading = 0;
+    v->resume = v->read_a;
+    v->has_resume = 1;
+    /* The place is written once now, not at every page turned while reading. */
+    v->dirty = 1;
+    v->changed_at = a->now;
+}
+static void reading_tick(BookView *v, App *a)
+{
+    TtsPos from, to;
+    switch (tts_poll(v, &from, &to)) {
+    case TTS_SENTENCE: {
+        v->read_a = (BookPos){(size_t)from.a, (size_t)from.b};
+        v->read_b = (BookPos){(size_t)to.a, (size_t)to.b};
+        size_t page = page_of(v, v->read_a);
+        if (page != v->cur) { v->cur = page; v->anchor_set = 0; }
+        a->changed = 1;
+        break;
+    }
+    case TTS_BAND: a->changed = 1; break;
+    case TTS_END: v->reading = 0; v->has_resume = 0; v->dirty = 1; v->changed_at = a->now; a->changed = 1; break;
+    case TTS_ERROR: v->reading = 0; info(a, tts_message()); break;
+    default: break;
+    }
+}
 static int book_key(Screen *s, App *a, const Key *k)
 {
     BookView *v = s->self;
+    if (v->reading) {
+        /* Any key stops the reading and is used for nothing else. */
+        reading_stop(v, a);
+        return 0;
+    }
     if (v->editing) back_from_editor(v, a);
     if (v->ask != ASK_NONE) {
         /* The App's boxes of ours (a choice, an input, y/n) take the key here. */
@@ -1845,6 +1979,7 @@ static int book_key(Screen *s, App *a, const Key *k)
         case 'h': case '?': v->mode = MODE_HELP; break;
         case 'c': v->contrast = !v->contrast; break;
         case 'e': open_editor(v, a); break;
+        case 'r': reading_start(v, a); break;
         case 'x': ask_export(v, a); break;
         default: break;
         }
@@ -1854,6 +1989,8 @@ static int book_key(Screen *s, App *a, const Key *k)
 static void book_tick(Screen *s, App *a, double now)
 {
     BookView *v = s->self;
+    if (v->reading) reading_tick(v, a);
+    else tts_reap();
     if (v->editing) { back_from_editor(v, a); return; }
     if (!v->ready && v->loading_drawn && v->mode != MODE_SHELF) {
         if (paginate(v, a)) app_pop(a);
@@ -1867,6 +2004,8 @@ static void book_tick(Screen *s, App *a, double now)
 static void book_destroy(Screen *s)
 {
     BookView *v = s->self;
+    tts_stop(v);
+    free(v->read_pos);
     state_save(v);
     toc_free(v);
     book_pages_free(&v->pages);
@@ -1957,5 +2096,6 @@ Screen *bookview_create(App *a, const char *path)
         if (v->nyears >= 2) { v->shelf = 1; v->mode = MODE_SHELF; v->shelf_sel = 0; }
     }
     v->screen = (Screen){v, book_key, book_draw, 1, book_tick, book_destroy};
+    tts_warm(&a->settings);
     return &v->screen;
 }

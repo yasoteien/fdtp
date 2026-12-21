@@ -52,6 +52,13 @@ FDTP は、キングジムのポメラ DM250 に Debian 13 を入れた環境で
 - ポメラ純正の日記（`Pomera_memo`）を、1 年 1 冊の本として本棚とカレンダーの目次で読めます。`Pomera_memo` をコピーしたフォルダ（ディレクトリ）も同じように読めるので、日記のバックアップを手元で読み返せます。
 - 字は Noto Serif CJK JP（`fonts-noto-cjk`）で描きます。
 
+**推敲用の読み上げ**（1.21 から。小説用エディタで F4、装丁本モードとテキスト表示で `r`）
+- 原稿を 1 文ずつ読み上げます。読んでいる文は選択範囲と同じ色で強調し、画面の外に出るとスクロールします。装丁本モードでは自動でページをめくります。
+- どのキーを押しても、読んでいた文で止まります。エディタではカーソルがその文の先頭に来るので、そのまま直して、F4 で続きから読み上げられます。装丁本モードとテキスト表示は `r` で止めた位置から続けます。装丁本モードで止めた後に `e` を押すと、読んでいた段落をエディタで開きます。
+- 声は Mei（女性）とタクミ（若い男性）の 2 つです。声・速さ・出力先は `TTS_VOICE`・`TTS_SPEED`・`TTS_OUTPUT` で設定できます（`z` でも変えられます）。
+- ポメラ本体にはスピーカーもイヤホン端子もないので、音は USB オーディオか Bluetooth のイヤホンなどから出します。Bluetooth は、ポメラ本体の画面（コンソール）からログインしている時に使えます（SSH だけで接続している場合は使えません）。
+- 音声合成には Open JTalk を使います。漢字の読み違いがあります（例: 「市場（いちば）」を「しじょう」、「最中（もなか）」を「さいちゅう」と読む）。読みを登録する機能はまだありません。
+
 **画面**
 - ポメラの 1024x600 の画面では、85 桁 25 行です。広い画面では `--size auto` や `--size 160x45` で桁と行を増やせます。
 - X11 のウィンドウでは、Alt+Enter か F11 で全画面になります（`--fullscreen` で始めから全画面）。
@@ -142,7 +149,7 @@ C11 のコンパイラ（gcc か clang）、GNU make、Python 3（表の生成�
 
 HEIC を開く `libheif1`・`libheif-plugin-libde265` は、組み立てには要りません（開く時に読み込みます）。
 
-動かす時、書庫には `zip`・`unzip`・`lhasa`・`tar` のコマンドを使います。装丁本モードには `fonts-noto-cjk` が要ります。.deb では推奨パッケージ（Recommends）として扱います。
+実行時、アーカイブの操作には `zip`・`unzip`・`lhasa`・`tar` のコマンドを使います。装丁本モードには `fonts-noto-cjk` が必要です。.deb では推奨パッケージ（Recommends）として扱います。読み上げには `open-jtalk`・`open-jtalk-mecab-naist-jdic`・`alsa-utils` が必要で、Bluetooth で聞く時は `pipewire-bin` も必要です。.deb では `open-jtalk`・`open-jtalk-mecab-naist-jdic`・`alsa-utils` の 3 つを依存パッケージ（Depends）、`pipewire-bin` を推奨パッケージとして扱います。依存パッケージがない場合、読み上げのキーは無効になり、ヘルプにも表示されません。
 
 #### ポメラ用のクロスビルド
 
@@ -159,6 +166,12 @@ HEIC を開く `libheif1`・`libheif-plugin-libde265` は、組み立てには�
 ## 版を上げる
 
 前の版を消さず、新しい版を上に入れます。今の版は `fdtp -v` で確かめられます。
+
+FDTP の apt リポジトリを設定してある環境（ポメラ DM250 の SD イメージなど）では、次のコマンドで更新できます。1.21 の読み上げに必要なパッケージ（`open-jtalk` など）も一緒にインストールされます。
+
+```sh
+sudo apt update && sudo apt upgrade
+```
 
 .deb で入れた時は、新しい .deb を `sudo apt install ./fdtp_<新しい版>-1_armhf.deb` で入れます。ソースから入れた時は、新しいソースを取得して `./configure`、`make -j4`、`sudo make install` を流します。
 
@@ -216,7 +229,7 @@ FDTP は無保証です（AGPL の 15 条・16 条）。お使いの機械で動
 
 FDTP は **GNU Affero General Public License v3.0 以降（AGPL-3.0-or-later）** で配布します。全文は [LICENSE](LICENSE) にあります。PDF に使う MuPDF と jbig2dec が AGPL-3.0-or-later なので、これと組み合わせて配れるライセンスにしています。
 
-使っているライブラリとそのライセンスは [NOTICE.md](NOTICE.md) にまとめています。装丁本モードの画像（`data/book/art/`）は AGPL の対象ではなく、使用・再配布は FDTP の一部として使用・再配布する場合に限ります（NOTICE.md）。
+使っているライブラリとそのライセンスは [NOTICE.md](NOTICE.md) にまとめています。装丁本モードの画像（`data/book/art/`）は AGPL の対象ではなく、FDTP の一部として使う場合に限り、使用・再配布できます（NOTICE.md）。読み上げの音声（`data/voices/`）は CC BY 3.0 です（NOTICE.md）。
 
 ## 名前と見た目について
 
@@ -230,6 +243,7 @@ FDTP は、MS-DOS・PC-98 のファイラー FD（出射厚氏の作品）の操
 - 東雲フォントの作者の方々。装丁本モードを除き、画面の文字はすべて東雲フォントです。
 - 装丁本モードのフォント Noto Serif CJK（Adobe・Google）の作者の方々。
 - MuPDF（Artifex）、expat、zlib、libjpeg-turbo、libpng、giflib、libwebp、FreeType、HarfBuzz、uim、lhasa、Info-ZIP の作者の方々。
+- 読み上げに使う Open JTalk・hts_engine API および音声 Mei・タクミ（MMDAgent_Example、名古屋工業大学）の作者の方々。
 - ポメラ DM250 に Debian を入れる道を開いた方々。
 
 ## 作者

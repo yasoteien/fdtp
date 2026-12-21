@@ -88,3 +88,4 @@ zip は直せません。x で Markdown に書き出してから、その Markdo
 めくる・戻る	Turn · back
 字の大きさ	Font size
 編集する	Edit
+読み上げる（自動でめくる。何かキーで止まる）	Read aloud (pages turn by themselves; any key stops)

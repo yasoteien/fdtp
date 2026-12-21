@@ -10,6 +10,7 @@
 #include "pomera_notice.h"
 #include "app.h"
 #include "headless.h"
+#include "tts.h"
 #include "raster.h"
 #include "rmp_platform.h"
 #include "rmp_screen.h"
@@ -507,6 +508,7 @@ int main(int argc,char **argv)
             int status; pid_t p=waitpid(children[i],&status,WNOHANG);
             if(p>0) { children[i]=0; app_external_done(&a,status); }
         }
+        tts_reap();   /* the dictionary's warm-up after its screen has closed */
         app_tick(&a,(double)time(NULL));
         rmp_key_event events[32]; int count=rmp_poll_keys(events,32);
         /* Track modifier events in order, including press/release in one poll. */

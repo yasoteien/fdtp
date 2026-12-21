@@ -1,3 +1,21 @@
+fdtp (1.21-1) trixie; urgency=medium
+
+  * Reading aloud for proofreading: F4 in the novel editor, r in the book
+    mode and in the text viewer read the text sentence by sentence with
+    Open JTalk. The sentence read is shown as a selection; the editor's
+    cursor and the viewer follow it, and the book turns its pages by
+    itself. Any key stops it; the next start goes on from there. Ruby is
+    read by its ruby.
+  * Two voices from MMDAgent_Example 1.8 (Nagoya Institute of
+    Technology, CC BY 3.0): Mei and Takumi, installed in
+    /usr/share/fdtp/voices.
+  * New dependencies open-jtalk, open-jtalk-mecab-naist-jdic and
+    alsa-utils; pipewire-bin is recommended (Bluetooth output).
+  * New settings: TTS_VOICE (MEI, TAKUMI), TTS_SPEED (0.5 to 2.0) and
+    TTS_OUTPUT (AUTO, USB, BLUETOOTH).
+
+ -- yasoteien <263659156+yasoteien@users.noreply.github.com>  Mon, 21 Dec 2026 12:00:00 +0900
+
 fdtp (1.20-1) trixie; urgency=medium
 
   * Book mode: C-b in the filer opens a text or Markdown file, a Kakuyomu

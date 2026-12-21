@@ -81,3 +81,6 @@ Word のルビ	Word ruby
 自動保存と控え	Autosave and backups
 変更から 30 秒で ~/.fdtp/autosave に写す。保存せずに終わっても次に開く時に戻せる	Changes are copied to ~/.fdtp/autosave after 30 seconds; after an exit without saving, opening the file offers them back
 開いてから最初の保存で、元のファイルを ~/.fdtp/backup に控える（3 世代、.1 が最新）	The first save after opening keeps the old file in ~/.fdtp/backup (3 versions, .1 newest)
+読み上げ（推敲用）	Reading aloud (for proofreading)
+カーソルの所（選んでいればその頭）から読み上げる。読んでいる文を選択の色で示す	Read aloud from the cursor (from the start of a selection); the sentence read is shown as a selection
+何かキーで止まる（そのキーは字を入れない）。カーソルは読んでいた文の頭	Any key stops it (the key types nothing); the cursor stays at the start of the sentence read

@@ -12,6 +12,7 @@ Pomera 用の armhf の .deb には、`fdtp-dict`（ポメラ本体に入って�
 |---|---|---|
 | 東雲フォント（shnm8x16a・shnm8x16r・shnmk16・shnmk12・shnm6x12a） | `data/fonts/` | Public Domain（作者が権利を行使しないと宣言）。Debian の xfonts-shinonome の copyright を `data/fonts/COPYRIGHT.xfonts-shinonome` に同梱 |
 | 装丁本モードの画像（紙・表紙・栞） | `data/book/art/` | 使用・再配布は FDTP の一部として使用・再配布する場合に限る（下の節） |
+| 読み上げの音声（Mei・タクミ。`mei_normal.htsvoice`・`takumi_normal.htsvoice`） | `data/voices/` | CC BY 3.0（下の節） |
 
 アイコン（`data/icons/`）は `tools/gen_icon.py` が描いた物で、FDTP と同じ許諾です。
 
@@ -20,6 +21,19 @@ Pomera 用の armhf の .deb には、`fdtp-dict`（ポメラ本体に入って�
 `data/book/art/` の画像（紙・表紙・栞）は、作者が FDTP のために用意した物です。.deb では `/usr/share/fdtp/book/` にインストールされます。この画像は AGPL の対象ではなく、使用・再配布は FDTP の一部として使用・再配布する場合に限ります。FDTP から切り離して、ほかのソフト・文書・作品などに使う事はできません。
 
 The pictures in `data/book/art/` (paper, cover and bookmarks), installed in `/usr/share/fdtp/book/` by the .deb, were prepared by the author for FDTP. They are not covered by the AGPL. They may be used and redistributed only as part of FDTP, and may not be used apart from FDTP, in other software, documents or works.
+
+## 読み上げの音声（`data/voices/`）
+
+読み上げ（小説用エディタの F4、装丁本モードとテキスト表示の r）で使う 2 つの音声は、MMDAgent Project Team（http://www.mmdagent.jp/ ）が MMDAgent_Example 1.8 で公開している HTS 音声ファイルです。変更せずに同梱しています。.deb では `/usr/share/fdtp/voices/` にインストールされます。
+
+| ファイル | 音声 | 著作権者 | 許諾 |
+|---|---|---|---|
+| `mei_normal.htsvoice` | HTS Voice "Mei" | Copyright (c) 2009-2018 Nagoya Institute of Technology, Department of Computer Science | CC BY 3.0 |
+| `takumi_normal.htsvoice` | HTS Voice "Takumi" | Copyright (c) 2017-2018 Nagoya Institute of Technology, Department of Computer Science | CC BY 3.0 |
+
+ライセンスは Creative Commons Attribution 3.0（CC BY 3.0、https://creativecommons.org/licenses/by/3.0/ ）です。配布元の COPYRIGHT.txt を、`data/voices/COPYRIGHT.mei.txt`・`COPYRIGHT.takumi.txt` として同梱しています。
+
+The two voices for reading aloud, `mei_normal.htsvoice` (HTS Voice "Mei", Copyright (c) 2009-2018 Nagoya Institute of Technology, Department of Computer Science) and `takumi_normal.htsvoice` (HTS Voice "Takumi", Copyright (c) 2017-2018 Nagoya Institute of Technology, Department of Computer Science), are from MMDAgent_Example 1.8 by the MMDAgent Project Team (http://www.mmdagent.jp/), unchanged, under the Creative Commons Attribution 3.0 license (https://creativecommons.org/licenses/by/3.0/). Their COPYRIGHT.txt files are in `data/voices/`.
 
 ## ビルド時・実行時に使うライブラリとコマンド
 
@@ -41,6 +55,11 @@ The pictures in `data/book/art/` (paper, cover and bookmarks), installed in `/us
 | Noto Serif CJK（fonts-noto-cjk） | 装丁本モードのフォント（実行時に読み込むのみ。同梱しない） | SIL Open Font License 1.1 |
 | libdrm・Mesa（GBM・EGL・GLES2）・libxcb | 画面 | MIT 系 |
 | lhasa | LHa の解凍 | ISC |
+| Open JTalk（open_jtalk）・hts_engine API | 読み上げの音声合成（別のプログラムとして起動するだけで、FDTP にはリンクしない） | BSD-3-Clause |
+| NAIST Japanese Dictionary（open-jtalk-mecab-naist-jdic） | 読み上げの辞書（Open JTalk が読む） | BSD-3-Clause |
+| aplay（alsa-utils） | 読み上げの再生（PipeWire が無い時。別のプログラムとして起動） | GPL-2.0-or-later |
+| pw-play・pw-cli（pipewire-bin、任意） | 読み上げの再生と出力先の検出（別のプログラムとして起動） | MIT |
+| bluetoothctl（bluez、任意） | Bluetooth の音声機器への接続（別のプログラムとして起動） | GPL-2.0-or-later |
 | zip・unzip（Info-ZIP） | zip の圧縮・解凍 | Info-ZIP License（BSD 系） |
 
 ## 実行ファイルにライブラリを添えて配る時

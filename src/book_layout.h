@@ -88,6 +88,9 @@ size_t book_pages_block(const BookPages *p, size_t block);
  * the text box). */
 void book_draw_page(Canvas *c, Book *bk, BookFont *f, const BookPages *pages, size_t page,
                     int x, int y, int right, uint32_t ink);
+/* A tint of rgb (alpha 0 .. 255) under the text of [from, to) for the
+ * pages drawn next (the sentence read aloud); from == to: none. */
+void book_draw_highlight(BookPos from, BookPos to, uint32_t rgb, int alpha);
 /* Where a title of two lines is cut, by the rule of the title page
  * (draw_centred's split_two: near the middle, after a particle, a comma, or
  * where the kind of character changes; never inside a word): the code point

@@ -292,7 +292,7 @@ ask_heif() {
 	fi
 	if [ "$MSG" = ja ]; then cat <<EOF
 iPhone のカメラの写真（HEIC）を FDTP の画像の表示で開くための部品
-（$HEIF_PKGS）を apt で入れます。
+（${HEIF_PKGS}）を apt で入れます。
 FDTP は libheif を写真を開く時に読むので、入れなくても FDTP は動きます（HEIC だけ開けません）。
 あとで入れても FDTP の作り直しは要りません。
 外すには: sudo apt remove $HEIF_PKGS
