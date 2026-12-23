@@ -881,7 +881,8 @@ static BookPos find_place(Book *bk, const SrcPlace *p)
 }
 static size_t entry_of_day(const BookView *v, int ymd);
 static int resume_shown(const BookView *v);
-static void open_editor(BookView *v, App *a)
+/* with: 0 the built-in editor, 1 the stock one of the Pomera, 2 the external one. */
+static void open_editor(BookView *v, App *a, int with)
 {
     Book *bk = v->bk;
     if (bk->source == BOOK_KAKUYOMU) {
@@ -919,10 +920,15 @@ static void open_editor(BookView *v, App *a)
     } else if (at) src_place(bk, pos, &here);
     const char *file = here.file ? here.file : bk->path;
     if (v->dirty) state_save(v);
-    Screen *ed = noveledit_create_at(a, file, here.line);
-    if (!ed) { src_place_free(&here); return; }
-    if (bk->source == BOOK_DIARY) noveledit_diary_form(ed);
-    if (app_push(a, ed) < 0) {
+    if (with) {
+        int asked = with == 1 ? stock_editor_open(a, file) : external_editor_open(a, file, NULL);
+        if (asked < 0) { src_place_free(&here); return; }
+        if (!asked) with = 0;   /* not installed: the built-in editor */
+    }
+    Screen *ed = with ? NULL : noveledit_create_at(a, file, here.line);
+    if (!ed && !with) { src_place_free(&here); return; }
+    if (ed && bk->source == BOOK_DIARY) noveledit_diary_form(ed);
+    if (ed && app_push(a, ed) < 0) {
         if (ed->destroy) ed->destroy(ed);
         src_place_free(&here);
         return;
@@ -1443,6 +1449,8 @@ static const HelpRow help_keys[] = {
     {"n p", N_("次の栞・前の栞")},
     {"c", N_("白地に黒の字（高コントラスト）")},
     {"e", N_("小説用エディタで直す（日記はその日のファイル。閉じると本に戻る）")},
+    {"C-e", N_("外部のエディタで直す（設定の EDITOR）")},
+    {"Alt+e", N_("ポメラの純正エディタで直す（ATOK 入り）")},
     {"x", N_("書き出し（出版社向けの Word・Markdown の 1 本）")},
     {"F1 F2 F5", N_("日記の目次（カレンダー）で前・次の月、今日に近い日")},
     {"h", N_("このヘルプ（Esc か h で閉じる）")},
@@ -1730,7 +1738,7 @@ static void book_draw(Screen *s, App *a, Canvas *c, Cells *cells)
     BookView *v = s->self;
     int ox, oy;
     origin(&ox, &oy);
-    if (v->editing) back_from_editor(v, a);
+    if (v->editing && !a->external.pending) back_from_editor(v, a);
     if (v->mode == MODE_SHELF) draw_shelf(v, c);
     else if (!v->ready) {
         draw_loading(v, c);
@@ -1904,7 +1912,7 @@ static int book_key(Screen *s, App *a, const Key *k)
         reading_stop(v, a);
         return 0;
     }
-    if (v->editing) back_from_editor(v, a);
+    if (v->editing && !a->external.pending) back_from_editor(v, a);
     if (v->ask != ASK_NONE) {
         /* The App's boxes of ours (a choice, an input, y/n) take the key here. */
         int ask = v->ask;
@@ -1967,6 +1975,8 @@ static int book_key(Screen *s, App *a, const Key *k)
             v->picked_cur = v->cur;
         }
     } else if (ctrl(k, 't')) { v->vertical = !v->vertical; relayout(v, a); }
+    else if (ctrl(k, 'e')) open_editor(v, a, 2);
+    else if (k->key == KCHAR && (k->ch == 'e' || k->ch == 'E') && (k->mods & (MOD_CTRL | MOD_ALT)) == MOD_ALT) open_editor(v, a, 1);
     else if (plain(k)) {
         switch (k->ch) {
         case '+': case '=': if (v->px < 24) { v->px += 2; relayout(v, a); } break;
@@ -1978,7 +1988,7 @@ static int book_key(Screen *s, App *a, const Key *k)
         case 'g': ask_goto(v, a); break;
         case 'h': case '?': v->mode = MODE_HELP; break;
         case 'c': v->contrast = !v->contrast; break;
-        case 'e': open_editor(v, a); break;
+        case 'e': open_editor(v, a, 0); break;
         case 'r': reading_start(v, a); break;
         case 'x': ask_export(v, a); break;
         default: break;
@@ -1991,7 +2001,7 @@ static void book_tick(Screen *s, App *a, double now)
     BookView *v = s->self;
     if (v->reading) reading_tick(v, a);
     else tts_reap();
-    if (v->editing) { back_from_editor(v, a); return; }
+    if (v->editing && !a->external.pending) { back_from_editor(v, a); return; }
     if (!v->ready && v->loading_drawn && v->mode != MODE_SHELF) {
         if (paginate(v, a)) app_pop(a);
         return;

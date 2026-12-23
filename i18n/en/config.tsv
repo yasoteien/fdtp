@@ -1,6 +1,6 @@
 表示の言語: auto（環境）/ ja（日本語）/ en（英語）。RET で切替	Language: auto (locale) / ja (Japanese) / en (English); RET cycles
 LocalSend で見えるこの機器の名前（空ならホスト名）	Device name visible on LocalSend (empty: host name)
-C-e・Alt+e で使うエディタ（空なら $VISUAL・$EDITOR・vi）	C-e/Alt+e editor (empty: $VISUAL, $EDITOR, vi)
+C-e で使う外部のエディタ（空なら $VISUAL・$EDITOR・vi）	C-e external editor (empty: $VISUAL, $EDITOR, vi)
 使いません（FDclone との互換のため読むだけ）	Unused (read for FDclone compatibility)
 Shift+F6 と x で使うシェル（空なら $SHELL）	Shell for Shift+F6 and x (empty: $SHELL)
 0〜5 = 並べない・名前・拡張子・サイズ・日付・長さ、+100 で降順	0-5: none/name/ext/size/date/length; +100: descending

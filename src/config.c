@@ -411,7 +411,7 @@ static void settings_default(AppSettings *s)
 const char *config_variable_help(const char *name)
 {
     static const char *const help[CONFIG_VARIABLES] = {
-        N_("C-e・Alt+e で使うエディタ（空なら $VISUAL・$EDITOR・vi）"),
+        N_("C-e で使う外部のエディタ（空なら $VISUAL・$EDITOR・vi）"),
         N_("使いません（FDclone との互換のため読むだけ）"),
         N_("Shift+F6 と x で使うシェル（空なら $SHELL）"),
         N_("0〜5 = 並べない・名前・拡張子・サイズ・日付・長さ、+100 で降順"),

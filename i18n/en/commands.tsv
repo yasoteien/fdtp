@@ -68,6 +68,8 @@ sHell   シェル	sHell   Shell
 変換（書式の整形・原稿と Web の形式・Word 書き出し）	Convert (format / manuscript / Web / Word)
 外部のエディタ	External editor
 外部のエディタ（$VISUAL・$EDITOR・vi）	External editor ($VISUAL / $EDITOR / vi)
+ポメラの純正エディタ（ATOK 入り）	Pomera's own editor, with ATOK
+ポメラの純正エディタ	Pomera's own editor
 小説用エディタのキーの一覧	Novel editor key list
 小説用エディタ（どのファイルも）	Novel editor (any file)
 左へ	Left

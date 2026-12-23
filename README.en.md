@@ -59,6 +59,18 @@ The screens are in English or Japanese:
 - The Pomera has no speaker and no headphone jack, so the sound comes from USB audio or Bluetooth earphones and the like. Bluetooth works when you log in on the screen.
 - Speech synthesis uses Open JTalk. Some kanji are misread (for example, 市場 as "shijō" and 最中 as "saichū" where "ichiba" and "monaka" are meant). There is no way to register readings yet.
 
+**Three editors** (the same keys in the file list and in the book mode; the Pomera's own editor, and Ctrl+e in the book mode, since 1.22)
+- `e`: FDTP's novel editor. Ctrl+e: an external editor. Alt+e: the Pomera's own editor.
+- `EDITOR` in the settings (`z` or `~/.fdtprc`) chooses the editor for Ctrl+e. Example lines for `~/.fdtprc`: `EDITOR="emacs -nw"`, `EDITOR=micro`, or `EDITOR=/usr/local/bin/myeditor` (the absolute path of an editor you made). The path of the file is passed as the last argument. If `EDITOR` in the settings is empty, FDTP looks at the environment variables `$VISUAL` and `$EDITOR`, and uses `vi` if neither is set.
+
+**The Pomera's own editor** (since 1.22, Pomera DM250 only; Alt+e in the file list and in the book mode)
+- Opens the document in the Pomera's own editor, with ATOK and the stock dictionaries. The editor takes over the whole screen; Ctrl+s saves, and Alt+Esc returns to FDTP.
+- In the book mode, it opens the file of the open book (in a diary, that day's file). On return, the book is read again and shows the place where you were. You can listen with `r` and fix what sounds wrong with Alt+e (the stock editor opens the document at its beginning).
+- To get ready, run `sudo apt install pomera-stock`, and `sudo pomera-stock-setup` once. The stock software is not distributed; the setup takes it from your own Pomera.
+- Without `pomera-stock`, Alt+e opens the external editor in the file list (as Ctrl+e does) and the novel editor in the book mode.
+- It works from FDTP on the console (not over ssh), with documents that have an extension of 1 to 3 letters (`.txt`, `.md` and so on), up to 1.5 MB.
+- If you return without saving, the changes are kept aside, and Alt+e on the same file goes on from there. Until you save them, Alt+e does not open any other file.
+
 **Screen**
 - On the Pomera's 1024x600 screen, FDTP shows 85 columns by 25 rows. On larger screens, use `--size auto` or `--size 160x45`.
 - In an X11 window, Alt+Enter or F11 switches to full screen (or start with `--fullscreen`).

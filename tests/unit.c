@@ -67,7 +67,7 @@ static void command_tests(void) {
   /* revision 1 item 27: Alt again */ "M-e","M-r", /* item 31 */ "M-i"};
  const char *ids[]={"LOG_DIR","EXECUTE_FILE","COPY_FILE","DELETE_FILE","RENAME_FILE","SORT_DIR","FIND_FILE","TREE_DIR","EDIT_NOVEL","UNPACK_FILE","ATTR_FILE","INFO_FILESYS","MARK_FILE3","LOG_TOP","EDIT_FILE",
   "ATTR_FILE","INFO_FILESYS","MOVE_FILE","DELETE_DIR","MAKE_DIR","EXECUTE_SH","WRITE_DIR","PACK_FILE","VIEW_FILE","PACK_FILE","DELETE_DIR","FIND_DIR","ATTR_DIR","DOTFILE_MODE","WIDEN_WINDOW","NARROW_WINDOW","KILL_WINDOW","PLAY_MIDI","HELP_MESSAGE","HELP_MESSAGE","INFO_FILE","EDIT_NOVEL","ATTR_FILE","MOVE_FILE","MAKE_DIR","WRITE_DIR","VIEW_FILE","PACK_FILE","EDIT_CONFIG",
-  "EDIT_FILE","PLAY_MIDI","INFO_SYSTEM"};
+  /* 1.22 */ "EDIT_STOCK","PLAY_MIDI","INFO_SYSTEM"};
  assert(sizeof(aliases)==sizeof(ids));
  for(size_t i=0;i<sizeof(ids)/sizeof(ids[0]);++i) { assert(keys_parse(aliases[i],&k)); const char *id=commands_lookup(&t,&k); assert(id&&!strcmp(id,ids[i])); }
  /* Shift+letters, the tree variants and the S T keys are unbound; the
@@ -86,7 +86,7 @@ static void command_tests(void) {
  }
  assert(!commands_label("nonexistent")&&!commands_label(NULL));
  const CommandTable *d=commands_defaults(); assert(d->count==t.count&&d==commands_defaults());
- assert(keys_parse("M-e",&k)&&!strcmp(commands_lookup(d,&k),"EDIT_FILE"));
+ assert(keys_parse("M-e",&k)&&!strcmp(commands_lookup(d,&k),"EDIT_STOCK"));
  assert(keys_parse("C-a",&k)); assert(!commands_bind(&t,&k,"CUR_DOWN")); assert(!strcmp(commands_lookup(&t,&k),"CUR_DOWN"));
  assert(commands_bind(&t,&k,"unknown-command")==-1); assert(!strcmp(commands_lookup(&t,&k),"CUR_DOWN"));
  assert(keys_parse("M-a",&from)&&keys_parse("C-a",&to)); assert(!commands_keymap(&t,&from,&to)); assert(!strcmp(commands_lookup(&t,&from),"CUR_DOWN"));

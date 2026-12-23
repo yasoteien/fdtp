@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <strings.h>
 #include <dirent.h>
 #include <sys/stat.h>
@@ -379,19 +380,42 @@ static int editor_words(char *buffer,char **words,int max)
     }
     return n;
 }
+/* The external editor: the EDITOR setting (a command, with arguments if
+ * wanted), $VISUAL, $EDITOR or vi. 1 asked for, -1 not (a notice says why). */
+int external_editor_open(App *a,const char *path,const char *cwd)
+{
+    const char *program=a->settings.editor[0] ? a->settings.editor : getenv("VISUAL"); if(!program || !*program) program=getenv("EDITOR"); if(!program || !*program) program="vi";
+    char *buffer=strdup(program); if(!buffer) { app_notice(a,T("メモリが足りません")); return -1; }
+    const char *argv[APP_EXTERNAL_ARGS]; char *words[APP_EXTERNAL_ARGS]; int n=editor_words(buffer,words,APP_EXTERNAL_ARGS-2),result=-1;
+    if(n<=0) app_notice(a,T("エディタの指定が正しくありません"));
+    else {
+        for(int i=0;i<n;++i) argv[i]=words[i];
+        argv[n++]=path; argv[n]=NULL;
+        if(app_request_external_at(a,argv,APP_EXTERNAL_TERMINAL,cwd)<0) app_notice(a,T("外部コマンドを準備できません")); else result=1;
+    }
+    free(buffer); return result;
+}
 static void editor(Window *w,App *a)
 {
     DirEntry *e=cursor_entry(w); if(!e || e->is_dir) return;
-    const char *program=a->settings.editor[0] ? a->settings.editor : getenv("VISUAL"); if(!program || !*program) program=getenv("EDITOR"); if(!program || !*program) program="vi";
-    char *buffer=strdup(program),*path=join(w->list.path,e->name);
-    if(!buffer || !path) { free(buffer); free(path); app_notice(a,T("メモリが足りません")); return; }
-    char *argv[APP_EXTERNAL_ARGS]; int n=editor_words(buffer,argv,APP_EXTERNAL_ARGS-2);
-    if(n<=0) app_notice(a,T("エディタの指定が正しくありません"));
-    else {
-        argv[n++]=path; argv[n]=NULL;
-        if(app_request_external_at(a,(const char *const *)argv,APP_EXTERNAL_TERMINAL,w->list.path)<0) app_notice(a,T("外部コマンドを準備できません"));
-    }
-    free(buffer); free(path);
+    char *path=join(w->list.path,e->name); if(!path) { app_notice(a,T("メモリが足りません")); return; }
+    external_editor_open(a,path,w->list.path); free(path);
+}
+/* The DM250's own editor with ATOK (the pomera-stock package): it takes the
+ * whole screen, as rmp-jukebox does. Without the package, the external one. */
+int stock_editor_open(App *a,const char *path)
+{
+    if(access(STOCK_EDITOR,X_OK)) return 0;
+    const char *argv[]={STOCK_EDITOR,"--",path,NULL};
+    if(app_request_external_at(a,argv,0,NULL)<0) { app_notice(a,T("外部コマンドを準備できません")); return -1; }
+    return 1;
+}
+static void stock_editor(Window *w,App *a)
+{
+    DirEntry *e=cursor_entry(w); if(!e || e->is_dir) return;
+    char *path=join(w->list.path,e->name); if(!path) { app_notice(a,T("メモリが足りません")); return; }
+    if(!stock_editor_open(a,path)) editor(w,a);
+    free(path);
 }
 static void pending_key(Filer *f,App *a,const Key *k)
 {
@@ -533,6 +557,7 @@ void filer_command(Screen *s,App *a,const char *id)
     else if(IS(HELP_MESSAGE)) show_help(a);
     else if(IS(QUIT_SYSTEM)) { widgets_confirm(&a->widgets,T("FDTP を終了しますか？")); f->pending=P_QUIT; }
     else if(IS(EDIT_FILE)) editor(w,a);
+    else if(IS(EDIT_STOCK)) stock_editor(w,a);
     else if(IS(EDIT_NOVEL)) {
         /* Revision 1 §1 1: every file goes to the built-in editor (binary
          * shows garbled, saved in the encoding it was read in); C-e is the

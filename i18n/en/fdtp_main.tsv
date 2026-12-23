@@ -1,3 +1,6 @@
 \n何かキーを押してください	\nPress any key
 外部コマンドが多すぎます	Too many external commands
 別々のディレクトリの物は一度に落とせません	Files from several directories: drop one directory at a time
+純正エディタは、デスクトップではなくコンソールの FDTP から開いてください	The Pomera's own editor opens from FDTP on the console, not here
+未保存の変更があります。もう一度 Alt+e で続きから書けます	Unsaved changes are kept: Alt+e again goes on from there
+前に開いたファイルが未保存です。先に Alt+e で開き、保存してください	The file opened before is not saved: open it with Alt+e and save it first

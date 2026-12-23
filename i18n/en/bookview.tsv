@@ -78,6 +78,8 @@ zip は直せません。x で Markdown に書き出してから、その Markdo
 出版社向けの Word（縦書き）(W)	Word for publishers, vertical (W)
 日月火水木金土	SMTWTFS
 小説用エディタで直す（日記はその日のファイル。閉じると本に戻る）	Edit in the novel editor (a diary: that day's file; closing it returns to the book)
+外部のエディタで直す（設定の EDITOR）	Edit in the external editor (the EDITOR setting)
+ポメラの純正エディタで直す（ATOK 入り）	Edit in the Pomera's own editor, with ATOK
 整形 %zu 件	%zu formatted
 整形なし	not formatted
 日記の本棚	Diary bookshelf

@@ -122,4 +122,11 @@ int app_request_external(App *app, const char *const *argv, unsigned flags);
 int app_request_external_at(App *app, const char *const *argv, unsigned flags, const char *cwd);
 void app_external_clear(App *app);
 void app_external_done(App *app, int status);
+/* The stock editor of the DM250 (pomera-stock). 1 asked for, 0 not installed,
+ * -1 failed. Its exit codes: 3 unsaved changes are kept for the next time,
+ * 4 another document's are. filer.c */
+#define STOCK_EDITOR "/usr/bin/pomera"
+int stock_editor_open(App *app, const char *path);
+/* The external editor (EDITOR, $VISUAL, $EDITOR, vi) on path. 1 or -1. filer.c */
+int external_editor_open(App *app, const char *path, const char *cwd);
 #endif

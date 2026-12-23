@@ -247,7 +247,7 @@ def check_keys_list(t):
     missing = [k for k in want if k not in seen]
     require(not missing, f'keys: every key listed, missing {missing}')
     require(seen['e'] == '内蔵エディタ（Reserved）' and seen['F9'] == '内蔵エディタ（Reserved）', f"keys: e {seen['e']!r}")
-    require(seen['Alt+e'] == '外部のエディタ（Reserved）' and seen['Ctrl+e'] == '外部のエディタ（Reserved）', f"keys: Alt+e {seen['Alt+e']!r}")
+    require(seen['Alt+e'] == 'ポメラの純正エディタ（Reserved）' and seen['Ctrl+e'] == '外部のエディタ（Reserved）', f"keys: Alt+e {seen['Alt+e']!r}")
     require(seen['Alt+r'] == 'Retro MIDI Player（Reserved）', f"keys: Alt+r {seen['Alt+r']!r}")
     require(seen['Alt+a'] == '（空き）' and seen['g'] == '（空き）', 'keys: free keys')
     require(seen['Alt+q'] == '"echo %C" :エコー' and seen['Ctrl+g'] == 'CUR_DOWN（下へ）', f"keys: the rc's binds {seen['Alt+q']!r} {seen['Ctrl+g']!r}")

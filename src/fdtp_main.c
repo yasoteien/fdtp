@@ -165,7 +165,10 @@ static int run_external(App *a,Texture *texture,Cells *cells,Canvas *canvas,
                         rmp_platform_options *options,pid_t *async_child)
 {
     ExternalRequest *r=&a->external;
-    int is_x=options->output==RMP_OUTPUT_X11;
+    int is_x=options->output==RMP_OUTPUT_X11, stock=r->argv[0] && !strcmp(r->argv[0],STOCK_EDITOR);
+    if(is_x && stock) {
+        app_external_clear(a); app_notice(a,T("純正エディタは、デスクトップではなくコンソールの FDTP から開いてください")); return 0;
+    }
     /* A request without APP_EXTERNAL_TERMINAL (rmp-jukebox) draws on the
      * display itself: no terminal around it, under X it is started directly. */
     int wrap=(r->flags & APP_EXTERNAL_TERMINAL)!=0;
@@ -211,7 +214,11 @@ static int run_external(App *a,Texture *texture,Cells *cells,Canvas *canvas,
         for(int i=0;i<5;++i) sigaction(signals[i],&saved[i],NULL);
         if(init_platform(options)<0 || texture_create(texture)<0) return -1;
         rmp_set_frame_interval(2); rmp_frame_set_clear_color(0x000055);
-        cells_invalidate(cells); canvas->full_dirty=1; rmp_frame_invalidate_all(); app_external_done(a,status);
+        cells_invalidate(cells); canvas->full_dirty=1; rmp_frame_invalidate_all();
+        int kept=stock && WIFEXITED(status) ? WEXITSTATUS(status) : 0; if(kept==3 || kept==4) status=0;
+        app_external_done(a,status);
+        if(kept==3) app_notice(a,T("未保存の変更があります。もう一度 Alt+e で続きから書けます"));
+        else if(kept==4) app_notice(a,T("前に開いたファイルが未保存です。先に Alt+e で開き、保存してください"));
     }
     return 0;
 }

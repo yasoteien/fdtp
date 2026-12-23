@@ -4,6 +4,20 @@ All notable changes to FDTP are recorded in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions have two decimal places (0.01, 0.02, ... 1.00); they do not follow Semantic Versioning.
 
+## [1.22] - 2026-12-23
+
+### Added
+
+- Pomera DM250: `Alt+e` in the filer opens the file in the Pomera's own editor, with ATOK and the stock dictionaries, when the `pomera-stock` package is installed (`sudo apt install pomera-stock`, then `sudo pomera-stock-setup` once). The editor takes over the whole screen, and `Alt+Esc` returns to FDTP. It needs FDTP on the console; on X11, FDTP only says so. Documents need an extension of 1 to 3 letters and can be up to 1.5 MB.
+- `Alt+e` in the book mode opens the book's file (in a diary, that day's file) in the same editor, from the beginning of the document. On return the book is read again at the place where it was. `e` still opens the novel editor.
+- Changes not saved in the Pomera's own editor are kept, and FDTP says so: `Alt+e` on the same file goes on from there, and other files wait until it is saved.
+- `Ctrl+e` in the book mode opens the book's file in the external editor (the `EDITOR` setting).
+- Filer command `EDIT_STOCK` for `bind`.
+
+### Changed
+
+- `Alt+e` in the filer was the external editor, the same as `Ctrl+e`. It still is when `pomera-stock` is not installed (in the book mode, `Alt+e` then opens the novel editor). `Ctrl+e` in the filer has not changed. Key bindings saved in `~/.fdtprc` are kept, so an old binding of `Alt+e` may remain; `bind @e EDIT_STOCK` sets the new one.
+
 ## [1.21] - 2026-12-21
 
 ### Added
