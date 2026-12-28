@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <strings.h>
 #include <sys/stat.h>
 
@@ -22,6 +23,7 @@ typedef struct {
     double zoom, started;
     int panx,pany;
     Canvas *bands;
+    double rest;   /* no next frame before this */
 } ImageView;
 static double fit(const Img *im)
 {
@@ -115,14 +117,32 @@ static void image_draw(Screen *s,App *a,Canvas *c,Cells *cells)
     if(v->pany>py) v->pany=py;
     if(v->pany< -py) v->pany=-py;
     int left=(VIEW_W-dw)/2-v->panx,top=VIEW_TOP+(VIEW_H-dh)/2-v->pany;
-    canvas_clear(c,0x000055);
-    for(int y=VIEW_TOP;y<VIEW_TOP+VIEW_H;y++) {
+    /* The ground around the picture only: an animation draws every frame. */
+    int ya=top<VIEW_TOP?VIEW_TOP:top, yb=top+dh>VIEW_TOP+VIEW_H?VIEW_TOP+VIEW_H:top+dh;
+    int xa=VIEW_LEFT+(left<0?0:left), xb=VIEW_LEFT+(left+dw>VIEW_W?VIEW_W:left+dw);
+    if(xa<xb && ya<yb) {
+        canvas_fill(c,0,0,c->w,ya,0x000055); canvas_fill(c,0,yb,c->w,c->h-yb,0x000055);
+        canvas_fill(c,0,ya,xa,yb-ya,0x000055); canvas_fill(c,xb,ya,c->w-xb,yb-ya,0x000055);
+        c->full_dirty=1;
+    } else canvas_clear(c,0x000055);
+    int x0=left<0?0:left, x1=left+dw>VIEW_W?VIEW_W:left+dw, last=-1;
+    for(int y=VIEW_TOP;x0<x1 && y<VIEW_TOP+VIEW_H;y++) {
         int sy=y-top; if(sy<0 || sy>=dh) continue;
         int iy=(int)((long long)sy*im->height/dh);
-        for(int x=0;x<VIEW_W;x++) {
-            int sx=x-left; if(sx<0 || sx>=dw) continue;
-            int ix=(int)((long long)sx*im->width/dw);
-            memcpy(CANVAS_PX(c,VIEW_LEFT+x,y),im->pixels+((size_t)iy*im->width+ix)*3,3);
+        const unsigned char *row=im->pixels+(size_t)iy*im->width*3;
+        CanvasPixel *d=CANVAS_PIXELS(c,VIEW_LEFT,y);
+        if(im->width==dw) { canvas_rgb_row(d+x0,row+(size_t)(x0-left)*3,x1-x0); continue; }
+        /* The next row of the screen often shows the same row of the picture. */
+        if(iy==last) { memcpy(d+x0,CANVAS_PIXELS(c,VIEW_LEFT+x0,y-1),(size_t)(x1-x0)*4); continue; }
+        last=iy;
+        /* ix = sx * width / dw, stepped along instead of divided at each pixel. */
+        int ix=(int)((long long)(x0-left)*im->width/dw), rest=(int)((long long)(x0-left)*im->width%dw);
+        const int whole=im->width/dw, part=im->width%dw;
+        for(int x=x0;x<x1;x++) {
+            const unsigned char *p=row+(size_t)ix*3;
+            d[x]=canvas_pixel((uint32_t)p[0]<<16|(uint32_t)p[1]<<8|p[2]);
+            ix+=whole; rest+=part;
+            if(rest>=dw) { rest-=dw; ++ix; }
         }
     }
     /* Revision 1 item 29: the picture in the screen's frame (cells.h), the
@@ -147,11 +167,17 @@ static void image_tick(Screen *s,App *a,double now)
 {
     ImageView *v=s->self;
     if(v->image.frames<2 || !isfinite(v->image.frame_end) || now-v->started<v->image.frame_end) return;
+    if(now<v->rest && v->rest-now<60) return;   /* 60: the clock was set back */
+    struct timespec t0,t1; clock_gettime(CLOCK_MONOTONIC,&t0);
     Img im={0}; char err[192]={0};
     if(img_gif_load(v->path,v->image.width,v->image.height,now-v->started,&im,err,sizeof(err))) {
         app_notice(a,err); app_pop(a); return;
     }
     img_free(&v->image); v->image=im; a->changed=1;
+    /* The frames up to this one are decoded each time: for a long animation
+     * at most a third of the time goes there, and the keys are not kept waiting. */
+    clock_gettime(CLOCK_MONOTONIC,&t1);
+    v->rest=now+3*((double)(t1.tv_sec-t0.tv_sec)+(double)(t1.tv_nsec-t0.tv_nsec)/1e9);
 }
 static void image_destroy(Screen *s)
 {
@@ -164,6 +190,7 @@ Screen *imageview_create(App *a,const char *path)
     if(!path || !(v->path=strdup(path)) || !(v->bands=malloc(sizeof(Canvas))) || img_load(path,VIEW_W,VIEW_H,&v->image,err,sizeof(err))) {
         app_notice(a,err[0]?err:T("画像を開けません")); img_free(&v->image); free(v->path); free(v->bands); free(v); return NULL;
     }
+    v->bands->w=v->bands->h=0;
     v->zoom=fit(&v->image); v->started=a->now;
     v->screen=(Screen){v,image_key,image_draw,1,image_tick,image_destroy};
     return &v->screen;

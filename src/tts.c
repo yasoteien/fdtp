@@ -19,7 +19,6 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
-#include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -33,6 +32,7 @@
 #include <unistd.h>
 #ifdef __linux__
 #include <sched.h>
+#include <sys/prctl.h>
 #endif
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
@@ -51,6 +51,11 @@
 #define WARM_TEXT "\xe3\x81\x82"   /* あ */
 #define DEFAULT_DIC "/var/lib/mecab/dic/open-jtalk/naist-jdic"
 #define BT_WAIT 5.0         /* seconds for the Bluetooth output to appear */
+#define LATE 3.0            /* a playback this much longer than its sound: told on the band */
+#define LOST 10.0           /* ... this much: given up, played again */
+#define STEADY 10.0         /* seconds of sound without a failure: the waits begin at 2 s again */
+#define KILL_AFTER 0.3      /* from SIGTERM to SIGKILL */
+#define DYING 32
 
 static const char *const voice_files[TTS_VOICES] = {"mei_normal.htsvoice", "takumi_normal.htsvoice"};
 
@@ -393,6 +398,10 @@ static int pin_children = 1;
 static long cpus = 1;
 static void child_side(int niceness, int out)
 {
+#ifdef __linux__
+    /* Not left behind when fdtp ends before a player that does not answer. */
+    prctl(PR_SET_PDEATHSIG, SIGKILL);
+#endif
     static const int sigs[] = {SIGINT, SIGQUIT, SIGTERM, SIGHUP, SIGPIPE, SIGCHLD};
     struct sigaction def;
     memset(&def, 0, sizeof def);
@@ -429,64 +438,94 @@ static pid_t spawn(char *const argv[], int niceness)
     }
     return p;
 }
-/* Runs argv to its end (at most timeout seconds) with its output in out.
- * The exit status, or -1. For the short questions to pw-cli and bluetoothctl. */
-static int run_capture(char *const argv[], char *out, size_t cap, double timeout)
+/* The children told to stop and not reaped yet. Nothing here waits for them:
+ * a player inside the kernel, whose USB device does not answer, can take
+ * 5 seconds and more to end even after SIGKILL (docs/FDTP_TTS.md 5.1), and
+ * the screen and the keys must not stand still for it. */
+typedef struct { pid_t pid; int player, killed; double kill_at; char wav[PATH_MAX], txt[PATH_MAX]; } Dying;
+static Dying dying[DYING];
+static void unlink_both(const char *wav, const char *txt)
+{
+    if (wav && *wav) unlink(wav);
+    if (txt && *txt) unlink(txt);
+}
+static void bury(pid_t pid, int player, const char *wav, const char *txt)
+{
+    unlink_both(wav, txt);
+    if (pid <= 0) return;
+    for (int i = 0; i < DYING; ++i) {
+        Dying *d = &dying[i];
+        if (d->pid) continue;
+        d->pid = pid; d->player = player; d->killed = 0; d->kill_at = now_s() + KILL_AFTER;
+        snprintf(d->wav, sizeof d->wav, "%s", wav ? wav : "");
+        snprintf(d->txt, sizeof d->txt, "%s", txt ? txt : "");
+        kill(pid, SIGTERM);
+        return;
+    }
+    kill(pid, SIGKILL);   /* no room: a zombie until fdtp ends */
+}
+/* The number still there. */
+static int reap_dying(void)
+{
+    int left = 0;
+    for (int i = 0; i < DYING; ++i) {
+        Dying *d = &dying[i];
+        if (!d->pid) continue;
+        pid_t r = waitpid(d->pid, NULL, WNOHANG);
+        if (r == d->pid || (r < 0 && errno != EINTR)) {
+            unlink_both(d->wav, d->txt);   /* a synthesis may have made it after bury */
+            d->pid = 0;
+            continue;
+        }
+        if (!d->killed && now_s() >= d->kill_at) { kill(d->pid, SIGKILL); d->killed = 1; }
+        ++left;
+    }
+    return left;
+}
+static int player_dying(void)
+{
+    for (int i = 0; i < DYING; ++i) if (dying[i].pid && dying[i].player) return 1;
+    return 0;
+}
+
+/* One short question to pw-cli or bluetoothctl at a time, looked at from
+ * tts_poll. */
+static struct {
+    pid_t pid;
+    int fd, eof;
+    double end;
+    size_t n;
+    char out[65536];
+} Q;
+static void ask_stop(void)
+{
+    if (Q.pid <= 0) return;
+    if (!Q.eof) close(Q.fd);
+    bury(Q.pid, 0, NULL, NULL);
+    Q.pid = 0;
+}
+/* 0, or -1 when the program is not there or cannot be started. */
+static int ask(double timeout, char *const argv[])
 {
     char path[PATH_MAX];
-    if (cap) *out = 0;
-    if (!find_program(argv[0], path, sizeof path)) return -1;
     int p[2];
-    if (pipe(p)) return -1;
+    ask_stop();
+    if (!find_program(argv[0], path, sizeof path) || pipe(p)) return -1;
     pid_t child = fork();
-    if (child < 0) { close(p[0]); close(p[1]); return -1; }
     if (child == 0) {
         child_side(0, p[1]);
         execv(path, argv);
         _exit(127);
     }
     close(p[1]);
-    size_t n = 0;
-    double end = now_s() + timeout;
-    int timed_out = 0;
-    for (;;) {
-        double left = end - now_s();
-        if (left <= 0) { timed_out = 1; break; }
-        struct pollfd pf = {p[0], POLLIN, 0};
-        int r = poll(&pf, 1, (int)(left * 1000) + 1);
-        if (r < 0 && errno == EINTR) continue;
-        if (r <= 0) { timed_out = r == 0; break; }
-        char buf[4096];
-        ssize_t k = read(p[0], buf, sizeof buf);
-        if (k < 0 && errno == EINTR) continue;
-        if (k <= 0) break;
-        if (cap && n + 1 < cap) {
-            size_t take = (size_t)k < cap - 1 - n ? (size_t)k : cap - 1 - n;
-            memcpy(out + n, buf, take);
-            n += take;
-            out[n] = 0;
-        }
-    }
-    close(p[0]);
-    if (timed_out) kill(child, SIGKILL);
-    int status = 0;
-    while (waitpid(child, &status, 0) < 0 && errno == EINTR) {}
-    return timed_out ? -1 : WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+    if (child < 0) { close(p[0]); return -1; }
+    fcntl(p[0], F_SETFL, O_NONBLOCK);
+    fcntl(p[0], F_SETFD, FD_CLOEXEC);
+    Q.pid = child; Q.fd = p[0]; Q.eof = 0; Q.n = 0; Q.out[0] = 0;
+    Q.end = now_s() + timeout;
+    return 0;
 }
-/* Stops and reaps one child: SIGTERM, a moment, then SIGKILL. */
-static void finish(pid_t pid)
-{
-    if (pid <= 0) return;
-    kill(pid, SIGTERM);
-    for (int i = 0; i < 30; ++i) {
-        pid_t r = waitpid(pid, NULL, WNOHANG);
-        if (r == pid || (r < 0 && errno != EINTR)) return;
-        struct timespec t = {0, 10000000};
-        nanosleep(&t, NULL);
-    }
-    kill(pid, SIGKILL);
-    while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {}
-}
+
 /* 1 with *status when pid has ended (reaped), 0 while it runs. A child
  * reaped elsewhere (ECHILD) counts as ended with status 0: the caller looks
  * at the WAV file itself. */
@@ -499,10 +538,32 @@ static int ended(pid_t pid, int *status)
     return 1;
 }
 
+enum { ASK_WAIT = -2, ASK_TIMEOUT = -1 };
+/* Its exit status with the whole output in Q.out, ASK_WAIT or ASK_TIMEOUT. */
+static int ask_answer(void)
+{
+    char buf[4096];
+    while (!Q.eof) {
+        ssize_t k = read(Q.fd, buf, sizeof buf);
+        if (k < 0 && errno == EINTR) continue;
+        if (k < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) break;
+        if (k <= 0) { close(Q.fd); Q.eof = 1; break; }
+        size_t take = (size_t)k < sizeof Q.out - 1 - Q.n ? (size_t)k : sizeof Q.out - 1 - Q.n;
+        memcpy(Q.out + Q.n, buf, take);
+        Q.n += take;
+        Q.out[Q.n] = 0;
+    }
+    int st = 0;
+    if (Q.eof && ended(Q.pid, &st)) { Q.pid = 0; return st; }
+    if (now_s() < Q.end) return ASK_WAIT;
+    ask_stop();
+    return ASK_TIMEOUT;
+}
+
 /* ---- the reading ---------------------------------------------------------------------- */
 enum { P_SYNTH, P_READY, P_PLAYING };
 typedef struct {
-    int state, first;
+    int state, first, told;   /* told: TTS_SENTENCE has been returned for it */
     pid_t pid;
     unsigned id, sentence;
     double secs, t0;
@@ -510,6 +571,10 @@ typedef struct {
     char wav[PATH_MAX], txt[PATH_MAX];
 } Piece;
 
+/* The output: being looked for (one question after another), found, or lost
+ * and waiting for the next try. */
+enum { O_PIPEWIRE, O_SINK, O_BT_SINK, O_BT_PAIRED, O_BT_INFO, O_BT_CONNECT, O_BT_LOOK, O_READY, O_LOST };
+enum { B_READING, B_CONNECTING, B_LOST, B_AGAIN, B_NO_OUTPUT };
 static struct {
     void *owner;
     Setup u;
@@ -522,9 +587,17 @@ static struct {
     char *pargv[8];      /* the player; NULL where the WAV goes is pargv[wav_at] */
     char pstore[6][PATH_MAX];
     int wav_at;
-    int connecting;      /* Bluetooth: waiting for the output after bluetoothctl connect */
-    double connect_end, next_look;
+    int out;             /* O_* */
+    int played;          /* a piece has been played: a missing output is waited for, not an error */
+    int tried;           /* a player has been started */
+    int fails;           /* failures since the output was last steady */
+    double steady;       /* seconds of sound since the last failure */
+    double next_try;     /* O_LOST; 0 while the player that failed has not ended */
+    double wait_since;   /* the next piece is held by an old player that has not ended; 0: not */
+    double connect_end, next_look;   /* Bluetooth: after bluetoothctl connect */
     pid_t connect_pid;
+    char bt_list[16384], *bt_next, bt_mac[32];
+    int band_kind, band_new;
     unsigned serial;
     int voice, output;
     char band[256], message[256];
@@ -555,27 +628,47 @@ static void message(const char *m) { snprintf(R.message, sizeof R.message, "%s",
 const char *tts_message(void) { return R.message; }
 const char *tts_band(void) { return R.band; }
 const char *tts_voice_name(int voice) { return voice == TTS_VOICE_TAKUMI ? T("タクミ") : "Mei"; }
+static const char *output_name(int output)
+{
+    return output == TTS_OUTPUT_USB ? "USB" : output == TTS_OUTPUT_BLUETOOTH ? "Bluetooth" : T("自動");
+}
 static Piece *at(int k) { return &R.q[(R.head + k) % QUEUE]; }
+static void set_band(int kind)
+{
+    static const char *const bands[] = {
+        [B_READING] = N_("読み上げ中（%s・%s）  何かキーで止める"),
+        [B_CONNECTING] = N_("Bluetooth につないでいます（%s）  何かキーで止める"),
+        [B_LOST] = N_("音が出ません。つなぎ直しています（%s・%s）  何かキーで止める"),
+        [B_AGAIN] = N_("もう一度鳴らしています（%s・%s）  何かキーで止める"),
+        [B_NO_OUTPUT] = N_("音の出力先を待っています（%s・%s）  何かキーで止める"),
+    };
+    if (R.band[0] && R.band_kind == kind) return;
+    R.band_kind = kind;
+    R.band_new = 1;
+    snprintf(R.band, sizeof R.band, T(bands[kind]), tts_voice_name(R.voice), output_name(R.output));
+}
 static void drop(Piece *p)
 {
-    if (p->pid > 0) finish(p->pid);
+    bury(p->pid, 0, p->wav, p->txt);
     p->pid = 0;
-    if (p->wav[0]) unlink(p->wav);
-    if (p->txt[0]) unlink(p->txt);
     p->wav[0] = p->txt[0] = 0;
 }
 static void reset(void)
 {
-    if (R.player > 0) finish(R.player);
+    bury(R.player, 1, NULL, NULL);
     R.player = 0;
     for (int k = 0; k < R.count; ++k) drop(at(k));
     R.count = 0; R.head = 0;
-    if (R.connect_pid > 0) finish(R.connect_pid);
+    bury(R.connect_pid, 0, NULL, NULL);
     R.connect_pid = 0;
-    R.connecting = 0;
+    ask_stop();
     gen_free(&R.gen);
     R.gen_end = 0;
+    R.band[0] = 0;
     R.owner = NULL;
+    /* Children that end at once are reaped here (20 ms at most); tts_reap
+     * and tts_poll look after the rest. */
+    for (double end = now_s() + 0.02; reap_dying() && now_s() < end;) nanosleep(&(struct timespec){0, 1000000}, NULL);
 }
 static void fail(const char *m)
 {
@@ -602,18 +695,10 @@ static void player_set(int n, ...)
     R.pargv[k] = NULL;
     if (R.wav_at < 0) R.wav_at = k;   /* never: every command has the file */
 }
-static int pipewire(void)
+/* In the answer to pw-cli ls Node (cut up here): the first sink whose
+ * node.name starts with prefix. */
+static int pw_sink(char *out, const char *prefix, char *name, size_t cap)
 {
-    char *argv[] = {"pw-cli", "info", "0", NULL};
-    char out[256];
-    return run_capture(argv, out, sizeof out, 2.0) == 0;
-}
-/* The first PipeWire sink whose node.name starts with prefix (pw-cli ls Node). */
-static int pw_sink(const char *prefix, char *name, size_t cap)
-{
-    char *argv[] = {"pw-cli", "ls", "Node", NULL};
-    static char out[65536];
-    if (run_capture(argv, out, sizeof out, 2.0) != 0) return 0;
     char node[256] = "";
     int sink = 0;
     for (char *line = out; line && *line;) {
@@ -640,12 +725,13 @@ static int pw_sink(const char *prefix, char *name, size_t cap)
 /* The first USB card that can play (it has a pcm*p and a usbid). */
 static int usb_card(char *id, size_t cap)
 {
-#ifdef __linux__
+    const char *root = getenv("FDTP_TTS_ASOUND");   /* the tests' */
+    if (!root || !*root) root = "/proc/asound";
     for (int n = 0; n < 32; ++n) {
-        char path[128];
-        snprintf(path, sizeof path, "/proc/asound/card%d/usbid", n);
+        char path[PATH_MAX];
+        snprintf(path, sizeof path, "%s/card%d/usbid", root, n);
         if (!is_file(path)) continue;
-        snprintf(path, sizeof path, "/proc/asound/card%d", n);
+        snprintf(path, sizeof path, "%s/card%d", root, n);
         DIR *d = opendir(path);
         if (!d) continue;
         int play = 0;
@@ -654,7 +740,7 @@ static int usb_card(char *id, size_t cap)
             if (!strncmp(e->d_name, "pcm", 3) && e->d_name[strlen(e->d_name) - 1] == 'p') play = 1;
         closedir(d);
         if (!play) continue;
-        snprintf(path, sizeof path, "/proc/asound/card%d/id", n);
+        snprintf(path, sizeof path, "%s/card%d/id", root, n);
         FILE *f = fopen(path, "r");
         if (!f) continue;
         char line[64] = "";
@@ -663,79 +749,170 @@ static int usb_card(char *id, size_t cap)
         line[strcspn(line, "\r\n")] = 0;
         if (got && *line) { snprintf(id, cap, "%s", line); return 1; }
     }
-#else
-    (void)id; (void)cap;
-#endif
     return 0;
 }
-/* A paired audio sink to connect to (bluetoothctl). */
-static int bt_device(char *mac, size_t cap)
+/* The output is lost: tried again after 2, 4, 8 and then every 10 seconds,
+ * counted from when the player that failed has ended (a request on top of
+ * one the device has not answered only makes it worse). */
+static void lose(const char *why, int band)
 {
-    char *argv[] = {"bluetoothctl", "devices", "Paired", NULL};
-    static char out[16384], info[16384];
-    if (run_capture(argv, out, sizeof out, 3.0) != 0) return 0;
-    for (char *line = out; line && *line;) {
-        char *nl = strchr(line, '\n');
+    ask_stop();
+    bury(R.connect_pid, 0, NULL, NULL);
+    R.connect_pid = 0;
+    R.out = O_LOST;
+    R.next_try = 0;
+    R.steady = 0;
+    if (R.fails < 4) ++R.fails;
+    set_band(band);
+    logf_("lost %s", why);
+}
+/* No output: an error when the reading begins, waited for once there has
+ * been one. -1 when the reading is to stop. */
+static int no_output(const char *m)
+{
+    if (!R.played && !R.fails) { message(m); return -1; }
+    lose("no-output", B_NO_OUTPUT);
+    return 0;
+}
+static int ready(void)
+{
+    R.out = O_READY;
+    set_band(R.fails && R.tried ? B_AGAIN : B_READING);
+    return 0;
+}
+/* pw-play, to the sink name or (NULL) the default one. */
+static int use_pw_play(const char *name)
+{
+    char path[PATH_MAX];
+    if (!find_program("pw-play", path, sizeof path)) { message(T("pw-play がありません（pipewire-bin を入れてください）")); return -1; }
+    if (name) player_set(4, path, "--target", name, NULL);
+    else player_set(2, path, NULL);
+    return ready();
+}
+static int use_aplay(void)
+{
+    char path[PATH_MAX], card[64], device[96];
+    if (!usb_card(card, sizeof card)) return no_output(T("USB オーディオの出力先が見つかりません"));
+    if (!find_program("aplay", path, sizeof path)) { message(T("aplay がありません（alsa-utils を入れてください）")); return -1; }
+    snprintf(device, sizeof device, "plughw:CARD=%s", card);
+    player_set(5, path, "-q", "-D", device, NULL);
+    return ready();
+}
+static int no_pipewire(void)
+{
+    if (R.output != TTS_OUTPUT_BLUETOOTH) return use_aplay();
+    return no_output(T("Bluetooth で聞くには PipeWire が要ります"));
+}
+static int ask_sinks(int step)
+{
+    char *argv[] = {"pw-cli", "ls", "Node", NULL};
+    if (ask(2.0, argv)) return no_output(T("音の出力先が見つかりません"));
+    R.out = step;
+    return 0;
+}
+/* The next paired device: is it an audio sink? */
+static int ask_paired(void)
+{
+    while (R.bt_next && *R.bt_next) {
+        char *line = R.bt_next, *nl = strchr(line, '\n');
         if (nl) *nl = 0;
-        char m[32];
-        if (sscanf(line, "Device %31s", m) == 1) {
-            char *iv[] = {"bluetoothctl", "info", m, NULL};
-            if (run_capture(iv, info, sizeof info, 3.0) == 0 && strstr(info, "Audio Sink")) { snprintf(mac, cap, "%s", m); return 1; }
-        }
-        line = nl ? nl + 1 : NULL;
+        R.bt_next = nl ? nl + 1 : NULL;
+        char *argv[] = {"bluetoothctl", "info", R.bt_mac, NULL};
+        if (sscanf(line, "Device %31s", R.bt_mac) != 1) continue;
+        if (!ask(3.0, argv)) { R.out = O_BT_INFO; return 0; }
     }
-    return 0;
+    return no_output(T("Bluetooth の出力先が見つかりません"));
 }
-static const char *output_name(int output)
-{
-    return output == TTS_OUTPUT_USB ? "USB" : output == TTS_OUTPUT_BLUETOOTH ? "Bluetooth" : T("自動");
-}
-/* 0: the player is set; 1: Bluetooth is being connected; -1: no output. */
-static int choose_output(int output)
+/* Begins to look for the output (docs/FDTP_TTS.md 5). 0, or -1 with the
+ * message when the reading is to stop. */
+static int seek_output(void)
 {
     const char *fake = getenv("FDTP_TTS_PLAYER");
-    char path[PATH_MAX];
+    char path[PATH_MAX], card[64];
     if (fake && *fake) {
         if (!find_program(fake, path, sizeof path)) { message(T("読み上げの再生の命令がありません")); return -1; }
         player_set(2, path, NULL);
-        return 0;
+        return ready();
     }
-    char name[256], card[64];
-    int pw = pipewire();
-    if (output == TTS_OUTPUT_BLUETOOTH) {
-        if (!pw) { message(T("Bluetooth で聞くには PipeWire が要ります")); return -1; }
-        if (!find_program("pw-play", path, sizeof path)) { message(T("pw-play がありません（pipewire-bin を入れてください）")); return -1; }
-        if (pw_sink("bluez_output.", name, sizeof name)) { player_set(4, path, "--target", name, NULL); return 0; }
-        char mac[32], bt[PATH_MAX];
-        if (!find_program("bluetoothctl", bt, sizeof bt) || !bt_device(mac, sizeof mac)) {
-            message(T("Bluetooth の出力先が見つかりません"));
-            return -1;
-        }
-        char *argv[] = {bt, "connect", mac, NULL};
-        R.connect_pid = spawn(argv, 0);
-        R.connecting = 1;
-        R.connect_end = now_s() + BT_WAIT;
-        R.next_look = now_s() + 0.5;
-        logf_("bluetooth connect %s", mac);
-        return 1;
-    }
-    if (output == TTS_OUTPUT_AUTO && pw) {
-        if (!find_program("pw-play", path, sizeof path)) { message(T("pw-play がありません（pipewire-bin を入れてください）")); return -1; }
-        player_set(2, path, NULL);
-        return 0;
-    }
-    if (!usb_card(card, sizeof card)) { message(T("USB オーディオの出力先が見つかりません")); return -1; }
-    if (pw) {
-        if (!find_program("pw-play", path, sizeof path)) { message(T("pw-play がありません（pipewire-bin を入れてください）")); return -1; }
-        if (!pw_sink("alsa_output.usb-", name, sizeof name)) { message(T("USB オーディオの出力先が見つかりません")); return -1; }
-        player_set(4, path, "--target", name, NULL);
-        return 0;
-    }
-    if (!find_program("aplay", path, sizeof path)) { message(T("aplay がありません（alsa-utils を入れてください）")); return -1; }
-    char device[96];
-    snprintf(device, sizeof device, "plughw:CARD=%s", card);
-    player_set(5, path, "-q", "-D", device, NULL);
+    if (R.output == TTS_OUTPUT_USB && !usb_card(card, sizeof card)) return no_output(T("USB オーディオの出力先が見つかりません"));
+    char *argv[] = {"pw-cli", "info", "0", NULL};
+    if (ask(2.0, argv)) return no_pipewire();
+    R.out = O_PIPEWIRE;
     return 0;
+}
+/* One step of the search or of the wait for the next try, never waiting.
+ * 1 when the state moved, 0 when not, -1 when the reading is to stop. */
+static int output_step(void)
+{
+    char name[256];
+    double t = now_s();
+    if (R.out == O_READY) return 0;
+    if (R.out == O_LOST) {
+        static const double waits[] = {2, 4, 8, 10};
+        if (!R.next_try) {
+            if (!player_dying()) R.next_try = t + waits[R.fails > 0 ? R.fails - 1 : 0];
+            return 0;
+        }
+        if (t < R.next_try) return 0;
+        logf_("try-again");
+        return seek_output() < 0 ? -1 : 1;
+    }
+    if (R.out == O_BT_CONNECT) {
+        if (t < R.next_look) return 0;
+        return ask_sinks(O_BT_LOOK) < 0 ? -1 : 1;
+    }
+    int a = ask_answer();
+    if (a == ASK_WAIT) return 0;
+    int r = 0;
+    /* PipeWire is there and does not answer: a direct open of the same
+     * device would be one request more. */
+    if (a == ASK_TIMEOUT && (R.out == O_PIPEWIRE || R.out == O_SINK)) lose("no-answer", B_LOST);
+    else switch (R.out) {
+    case O_PIPEWIRE:
+        r = a != 0 ? no_pipewire() : R.output == TTS_OUTPUT_AUTO ? use_pw_play(NULL) : ask_sinks(R.output == TTS_OUTPUT_USB ? O_SINK : O_BT_SINK);
+        break;
+    case O_SINK:
+        /* The card is there (seek_output): without its sink PipeWire could
+         * not open it (it does not answer, another program has it), which can
+         * come right: waited for also when the reading begins. */
+        if (a == 0 && pw_sink(Q.out, "alsa_output.usb-", name, sizeof name)) r = use_pw_play(name);
+        else lose("no-sink", B_NO_OUTPUT);
+        break;
+    case O_BT_SINK:
+        if (a == 0 && pw_sink(Q.out, "bluez_output.", name, sizeof name)) r = use_pw_play(name);
+        else {
+            char *argv[] = {"bluetoothctl", "devices", "Paired", NULL};
+            if (ask(3.0, argv)) r = no_output(T("Bluetooth の出力先が見つかりません"));
+            else R.out = O_BT_PAIRED;
+        }
+        break;
+    case O_BT_PAIRED:
+        snprintf(R.bt_list, sizeof R.bt_list, "%.*s", (int)sizeof R.bt_list - 1, a == 0 ? Q.out : "");
+        R.bt_next = R.bt_list;
+        r = ask_paired();
+        break;
+    case O_BT_INFO:
+        if (a != 0 || !strstr(Q.out, "Audio Sink")) { r = ask_paired(); break; }
+        {
+            char bt[PATH_MAX];
+            char *argv[] = {bt, "connect", R.bt_mac, NULL};
+            if (!find_program("bluetoothctl", bt, sizeof bt)) { r = no_output(T("Bluetooth の出力先が見つかりません")); break; }
+            R.connect_pid = spawn(argv, 0);
+            R.connect_end = t + BT_WAIT;
+            R.next_look = t + 0.5;
+            R.out = O_BT_CONNECT;
+            if (!R.fails) set_band(B_CONNECTING);
+            logf_("bluetooth connect %s", R.bt_mac);
+        }
+        break;
+    case O_BT_LOOK:   /* the sinks, asked for every 0.5 s after the connect */
+        if (a == 0 && pw_sink(Q.out, "bluez_output.", name, sizeof name)) { logf_("bluetooth ready %s", name); r = use_pw_play(name); }
+        else if (t >= R.connect_end) r = no_output(T("Bluetooth の出力先が見つかりません"));
+        else { R.out = O_BT_CONNECT; R.next_look = t + 0.5; }
+        break;
+    default: break;
+    }
+    return r < 0 ? -1 : 1;
 }
 
 /* The seconds of a WAV file (its fmt and data chunks); -1 when unreadable. */
@@ -833,11 +1010,12 @@ int tts_start(const AppSettings *s, void *owner, TtsRead read, void *ctx, TtsPos
     int speed = s->tts_speed >= TTS_SPEED_MIN && s->tts_speed <= TTS_SPEED_MAX ? s->tts_speed : TTS_SPEED_DEFAULT;
     snprintf(R.speed, sizeof R.speed, "%d.%02d", speed / 100, speed % 100);
     R.owner = owner;
-    int out = choose_output(R.output);
-    if (out < 0) { R.owner = NULL; logf_("error %s", R.message); return -1; }
+    R.played = R.tried = R.fails = 0;
+    R.steady = R.wait_since = 0;
+    set_band(B_READING);
+    if (seek_output() < 0) { logf_("error %s", R.message); reset(); return -1; }
+    R.band_new = 0;   /* the caller draws after this anyway */
     gen_init(&R.gen, read, ctx, from);
-    snprintf(R.band, sizeof R.band, out == 1 ? T("Bluetooth につないでいます（%s）  何かキーで止める") : T("読み上げ中（%s・%s）  何かキーで止める"),
-             tts_voice_name(R.voice), output_name(R.output));
     logf_("start voice=%d output=%d speed=%s", R.voice, R.output, R.speed);
     if (fill() < 0) return -1;
     if (!R.count && R.gen_end) { message(T("読み上げる文がありません")); reset(); return -1; }
@@ -861,7 +1039,7 @@ static void reap_warm(void)
         R.warm_txt[0] = 0;
     }
 }
-void tts_reap(void) { reap_warm(); }
+void tts_reap(void) { reap_warm(); reap_dying(); }
 void tts_warm(const AppSettings *s)
 {
     if (R.warmed) { reap_warm(); return; }
@@ -887,28 +1065,12 @@ void tts_warm(const AppSettings *s)
 
 int tts_poll(void *owner, TtsPos *start, TtsPos *end)
 {
-    reap_warm();
+    tts_reap();
     if (!owner || R.owner != owner) return TTS_NOTHING;
     int event = TTS_NOTHING, st = 0;
     if (R.connect_pid > 0 && ended(R.connect_pid, &st)) R.connect_pid = 0;   /* bluetoothctl connect */
-    if (R.connecting) {
-        double t = now_s();
-        if (t < R.next_look) return TTS_NOTHING;
-        char path[PATH_MAX], name[256];
-        if (pw_sink("bluez_output.", name, sizeof name) && find_program("pw-play", path, sizeof path)) {
-            player_set(4, path, "--target", name, NULL);
-            R.connecting = 0;
-            snprintf(R.band, sizeof R.band, T("読み上げ中（%s・%s）  何かキーで止める"), tts_voice_name(R.voice), output_name(R.output));
-            logf_("bluetooth ready %s", name);
-            event = TTS_BAND;   /* the band changed */
-        } else if (t >= R.connect_end) {
-            fail(T("Bluetooth の出力先が見つかりません"));
-            return TTS_ERROR;
-        } else {
-            R.next_look = t + 0.5;
-            return TTS_NOTHING;
-        }
-    }
+    while ((st = output_step()) != 0)
+        if (st < 0) { char m[sizeof R.message]; snprintf(m, sizeof m, "%s", R.message); fail(m); return TTS_ERROR; }
     /* Syntheses that ended. */
     for (int k = 0; k < R.count; ++k) {
         Piece *p = at(k);
@@ -928,22 +1090,54 @@ int tts_poll(void *owner, TtsPos *start, TtsPos *end)
          * wait for this poll (the main loop ticks every 0.1 s). */
         logf_("play-end piece=%u rc=%d audio=%.2f ran=%.2f", p->id, st, p->secs, now_s() - p->t0);
         R.player = 0;
-        if (st != 0) { fail(T("読み上げの再生に失敗しました")); return TTS_ERROR; }
-        drop(p);
-        R.head = (R.head + 1) % QUEUE;
-        --R.count;
-    }
-    /* The next one, strictly in order. */
-    if (R.player <= 0 && R.count && at(0)->state == P_READY) {
+        if (st == 127) { fail(T("読み上げの再生を始められません")); return TTS_ERROR; }   /* exec failed */
+        if (st != 0) {
+            p->state = P_READY;   /* again from its beginning */
+            lose("player-failed", B_LOST);
+        } else {
+            R.played = 1;
+            R.steady += p->secs;
+            if (R.steady >= STEADY) R.fails = 0;
+            set_band(B_READING);
+            drop(p);
+            R.head = (R.head + 1) % QUEUE;
+            --R.count;
+        }
+    } else if (R.player > 0) {
+        /* Taking the sound without playing it, or not coming back from the
+         * open: told, then given up. */
         Piece *p = at(0);
+        double over = now_s() - p->t0 - p->secs;
+        if (over >= LOST) {
+            logf_("play-stuck piece=%u", p->id);
+            bury(R.player, 1, NULL, NULL);
+            R.player = 0;
+            p->state = P_READY;
+            lose("player-stuck", B_LOST);
+        } else if (over >= LATE) set_band(B_LOST);
+    }
+    /* The next one, strictly in order; never beside an old player that has
+     * not ended (it still has the device). */
+    int next = R.player <= 0 && R.out == O_READY && R.count && at(0)->state == P_READY;
+    if (next && player_dying()) {
+        double t = now_s();
+        if (!R.wait_since) R.wait_since = t;
+        else if (t - R.wait_since >= 1) set_band(B_LOST);
+        next = 0;
+    }
+    if (next) {
+        Piece *p = at(0);
+        if (R.wait_since) { R.wait_since = 0; set_band(R.fails && R.tried ? B_AGAIN : B_READING); }
         R.pargv[R.wav_at] = p->wav;
         R.player = spawn(R.pargv, 0);
         R.pargv[R.wav_at] = NULL;
         if (R.player < 0) { R.player = 0; fail(T("読み上げの再生を始められません")); return TTS_ERROR; }
         p->state = P_PLAYING;
+        R.tried = 1;
         p->t0 = now_s();
         logf_("play-start piece=%u sentence=%u first=%d", p->id, p->sentence, p->first);
-        if (p->first) {
+        if (p->first && !p->told) {
+            p->told = 1;
             event = TTS_SENTENCE;
             if (start) *start = p->s0;
             if (end) *end = p->s1;
@@ -954,6 +1148,10 @@ int tts_poll(void *owner, TtsPos *start, TtsPos *end)
         logf_("end");
         reset();
         return TTS_END;
+    }
+    if (R.band_new) {
+        R.band_new = 0;
+        if (event == TTS_NOTHING) event = TTS_BAND;
     }
     return event;
 }

@@ -106,6 +106,7 @@ def check_bind(t):
         'bind d CUR_DOWN :下へ',
         'bind @A "echo %C %X %M in %P" :エコー',
         'bind o NO_OPERATION IN_DIR',
+        'bind @T EXEC "my-player --full %C" :プレイヤー',
         '',
     ]))
     system = t.rc('bind-system.rc', 'bind d DELETE_FILE\nbind o COPY_FILE\n')
@@ -124,6 +125,9 @@ def check_bind(t):
     require(ext['argv'] == ['/bin/sh', '-c', f'echo b.c b a.txt b.c in {t.files}'], f'bind: macros: {ext["argv"]}')
     require(ext['cwd'] == str(t.files), f'bind: cwd {ext["cwd"]!r}')
     require(not s['alt_b_empty']['external']['pending'] and s['alt_b_empty']['depth'] == 1, 'bind: Alt+B is an empty frame')
+    ext = s['alt_t_exec']['external']
+    require(ext['pending'] and ext['flags'] == 4 and ext['argv'] == ['/bin/sh', '-c', 'my-player --full b.c'] and ext['cwd'] == str(t.files),
+            f'bind: EXEC runs without a terminal: {ext}')
     row = selected_row(s['customizer_alt_a'])
     require(row[2:15].strip() == 'Alt+a' and row[KEY_VALUE_COL:].strip() == '"echo %C %X %M in %P" :エコー', f'customizer shows Alt+A: {row!r}')
     require(s['customizer_alt_a']['depth'] == 2, 'customizer is a screen')

@@ -40,6 +40,7 @@ The screens are in English or Japanese:
 - docx: edit paragraphs. xlsx and csv: edit cells, with recalculation of common functions. Undo and redo with Ctrl+z and Ctrl+y (100 steps by default).
 - pptx: edit the text on the slides, and show them full screen with F5 (Esc to return).
 - Images: JPEG, PNG, GIF, BMP, WebP, HEIC (iPhone photos, with libheif), and the PC-98 formats MAG and Pi.
+- Video (since 1.23, Pomera DM250 only): plays MP4, MOV and M4V files (H.264 or H.265, up to 1920x1080). Picture only, no sound. It needs pomera-kernel 2026.12.29 or later. Known issue: while a large file is being written to the SD card, the picture may stop for a few seconds. How to use the DM250's video decoder in your own programs is described in [docs/video-hardware.md](docs/video-hardware.md) (in Japanese).
 
 **Novel editor** (`e` or F9)
 - A writing editor for Japanese manuscripts. It shows ruby (furigana) and emphasis dots from the notation used by Japanese web novel sites, and writes vertically or horizontally.
@@ -157,6 +158,7 @@ C11 compiler (gcc or clang), GNU make, Python 3 (standard library only, for gene
 | docx, xlsx, zip | zlib1g-dev libexpat1-dev |
 | Book mode (text shaping) | libfreetype-dev libharfbuzz-dev |
 | Japanese input (optional) | libuim-dev |
+| Video (optional; a C++17 compiler) | g++ |
 | LocalSend (optional) | libssl-dev |
 
 `libheif1` and `libheif-plugin-libde265`, for HEIC, are not needed to build (FDTP loads them when it opens a HEIC file).
@@ -209,6 +211,7 @@ FDTP can also serve as a launcher. When it starts another program that draws on 
 
 - Enter or `v` on `.mid`, `.rcp`, `.r36` and `.g36` files starts rmp-jukebox. Ctrl+p or Alt+r opens any file with it.
 - Add your own associations with `launch` lines in `~/.fdtprc`, for example `launch .ext "command %C"` (`%C` is the file).
+- Since 1.23, any key can start a program. With `bind @t EXEC "x68"` in `~/.fdtprc`, Alt+t (`@t`) in the file list starts that program, and the list is back when it ends. `EXEC` is for programs that draw on the screen themselves, such as games, emulators and players. For commands that print text, leave `EXEC` out: `bind @d "df -h"`.
 
 ![rmp-jukebox started from FDTP](docs/images/rmp-jukebox.jpg)
 

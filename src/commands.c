@@ -208,7 +208,7 @@ int commands_bind_full(CommandTable *t,const Key *key,const char *id,const char 
     b->id=known; b->dir_id=second; copy(b->comment,sizeof(b->comment),comment); return 0;
 }
 int commands_bind(CommandTable *t,const Key *key,const char *id) { return commands_bind_full(t,key,id,NULL,NULL); }
-int commands_bind_shell(CommandTable *t,const Key *key,const char *command,const char *comment)
+int commands_bind_shell(CommandTable *t,const Key *key,const char *command,int direct,const char *comment)
 {
     if(!command || !*command || strlen(command)>=COMMAND_TEXT) return -1;
     int free_slot=-1;
@@ -216,7 +216,7 @@ int commands_bind_shell(CommandTable *t,const Key *key,const char *command,const
     if(free_slot<0) for(int i=0;i<COMMAND_SHELLS;++i) if(!t->shells[i].used) { free_slot=i; break; }
     if(free_slot<0) return -1;
     CommandBinding *b=slot(t,key); if(!b) return -1;
-    copy(t->shells[free_slot].text,COMMAND_TEXT,command); t->shells[free_slot].used=1;
+    copy(t->shells[free_slot].text,COMMAND_TEXT,command); t->shells[free_slot].used=1; t->shells[free_slot].direct=direct;
     b->id=COMMAND_SHELL_ID; b->shell=free_slot+1; copy(b->comment,sizeof(b->comment),comment); return 0;
 }
 int commands_unbind(CommandTable *t,const Key *key)
@@ -250,6 +250,8 @@ const CommandBinding *commands_find(const CommandTable *t,const Key *key)
 }
 const char *commands_shell(const CommandTable *t,const CommandBinding *b)
 { return b && b->shell>0 && b->shell<=COMMAND_SHELLS ? t->shells[b->shell-1].text : NULL; }
+int commands_shell_direct(const CommandTable *t,const CommandBinding *b)
+{ return commands_shell(t,b) && t->shells[b->shell-1].direct; }
 const char *commands_lookup(const CommandTable *t,const Key *key)
 {
     const CommandBinding *b=commands_find(t,key); return b ? b->id : NULL;

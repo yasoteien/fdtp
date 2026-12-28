@@ -4,3 +4,5 @@
 純正エディタは、デスクトップではなくコンソールの FDTP から開いてください	The Pomera's own editor opens from FDTP on the console, not here
 未保存の変更があります。もう一度 Alt+e で続きから書けます	Unsaved changes are kept: Alt+e again goes on from there
 前に開いたファイルが未保存です。先に Alt+e で開き、保存してください	The file opened before is not saved: open it with Alt+e and save it first
+ソフトが見つかりません	The program was not found
+ソフトはすぐに終了しました	The program ended at once

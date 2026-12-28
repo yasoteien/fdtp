@@ -585,7 +585,7 @@ int main(int argc,char **argv)
         {"a.tbz",LAUNCHER_ARCHIVE},{"a.tar.xz",LAUNCHER_ARCHIVE},{"a.txz",LAUNCHER_ARCHIVE},{"a.zip",LAUNCHER_ARCHIVE},
         {"a.lzh",LAUNCHER_ARCHIVE},{"a.lha",LAUNCHER_ARCHIVE},{"a.7z",LAUNCHER_ARCHIVE},
         {"p.jpg",LAUNCHER_IMAGE},{"p.JPEG",LAUNCHER_IMAGE},{"p.png",LAUNCHER_IMAGE},{"p.gif",LAUNCHER_IMAGE},{"p.bmp",LAUNCHER_IMAGE},
-        {"p.webp",LAUNCHER_IMAGE},{"p.HEIC",LAUNCHER_IMAGE},{"p.heif",LAUNCHER_IMAGE},{"p.mag",LAUNCHER_IMAGE},{"p.mki",LAUNCHER_IMAGE},{"p.pi",LAUNCHER_IMAGE},
+        {"p.webp",LAUNCHER_IMAGE},{"p.HEIC",LAUNCHER_IMAGE},{"p.heif",LAUNCHER_IMAGE},{"p.mag",LAUNCHER_IMAGE},{"p.mp4",LAUNCHER_VIDEO},{"p.MOV",LAUNCHER_VIDEO},{"p.m4v",LAUNCHER_VIDEO},{"p.mki",LAUNCHER_IMAGE},{"p.pi",LAUNCHER_IMAGE},
         {"d.pdf",LAUNCHER_PDF},{"s.csv",LAUNCHER_SHEET},{"s.tsv",LAUNCHER_SHEET},{"s.xlsx",LAUNCHER_SHEET},
         {"w.docx",LAUNCHER_DOC},{"k.pptx",LAUNCHER_SLIDE},{"t.txt",LAUNCHER_TEXT},{"noext",LAUNCHER_TEXT},
         {".zip",LAUNCHER_TEXT},{"x.gz",LAUNCHER_TEXT},{"dir/a.b/c",LAUNCHER_TEXT},

@@ -35,6 +35,53 @@ static void clear_fields(Cells *c)
     memset(c->boxes, 0, sizeof(c->boxes));
     c->line_count = 0;
     memset(c->lines, 0, sizeof(c->lines));
+    c->move_by = c->move_first = c->move_last = 0;
+}
+/* Row y has nothing over its cells but what every such row has: the frame's
+ * sides and lines that run on above and below it. */
+static int plain_row(const Cells *c, int y)
+{
+    if ((c->frame && y <= 5) || cells_has_separator(c, y)) return 0;
+    for (int i = 0; i < c->box_count; ++i) {
+        const CellBox *b = &c->boxes[i];
+        if (b->col != 0 || b->w != FD_COLS || b->kind != CELL_BOX_FRAME || y <= b->row || y >= b->row + b->h - 1 || (b->rule && y == b->rule)) return 0;
+    }
+    for (int i = 0; i < c->line_count; ++i) {
+        const CellLine *l = &c->lines[i];
+        if (l->vertical ? y <= l->from || y >= l->to : y == l->at) return 0;
+    }
+    return 1;
+}
+static int same_row(const Cells *a, int ya, const Cells *b, int yb)
+{
+    for (int x = 0; x < FD_COLS; ++x) {
+        const Cell *p = &a->data[ya][x], *q = &b->data[yb][x];
+        if (p->code != q->code || p->fg != q->fg || p->bg != q->bg || p->part != q->part) return 0;
+    }
+    return 1;
+}
+void cells_scrolled(const Cells *old, Cells *next)
+{
+    if (next->lines_dirty || old->move_by) return;
+    static const int steps[] = {1, -1, 2, -2, 3, -3};
+    for (size_t i = 0; i < sizeof steps / sizeof steps[0]; ++i) {
+        int by = steps[i], best = 0, first = 0, run = 0;
+        for (int y = 0; y <= FD_ROWS; ++y) {
+            int from = y + by;
+            int ok = y < FD_ROWS && from >= 0 && from < FD_ROWS && plain_row(next, y) && plain_row(next, from) &&
+                     !memchr(old->dirty[from], 1, (size_t)FD_COLS) && same_row(next, y, old, from);
+            if (ok) ++run;
+            else { if (run > best) { best = run; first = y - run; } run = 0; }
+        }
+        if (best < 8) continue;
+        /* A block that is the same in place as well (blank rows) is not moved. */
+        int changed = 0;
+        for (int y = first; y < first + best; ++y) changed += memchr(next->dirty[y], 1, (size_t)FD_COLS) != NULL;
+        if (changed * 2 < best) continue;
+        next->move_by = by; next->move_first = first; next->move_last = first + best - 1;
+        for (int y = first; y < first + best; ++y) memset(next->dirty[y], 0, (size_t)FD_COLS);
+        return;
+    }
 }
 void cells_init(Cells *c)
 {
@@ -56,6 +103,7 @@ void cells_copy(Cells *dst, const Cells *src)
     memcpy(dst->separators, src->separators, sizeof(dst->separators));
     dst->box_count = src->box_count;
     memcpy(dst->boxes, src->boxes, sizeof(dst->boxes));
+    dst->move_by = src->move_by; dst->move_first = src->move_first; dst->move_last = src->move_last;
     dst->line_count = src->line_count;
     memcpy(dst->lines, src->lines, sizeof(dst->lines));
 }

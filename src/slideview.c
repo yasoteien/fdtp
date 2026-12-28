@@ -440,14 +440,7 @@ static void slide_draw(Screen *s, App *a, Canvas *c, Cells *cells)
     int left = v->slideshow ? (c->w - v->w) / 2 : VIEW_LEFT + (VIEW_W - v->w) / 2;
     int top = v->slideshow ? (c->h - v->h) / 2 : VIEW_TOP + (VIEW_H - v->h) / 2;
     for (int y = 0; y < v->h; ++y) {
-        unsigned char *row = CANVAS_PX(c, left, top + y);
-        const unsigned char *src = v->rgb + (size_t)y * v->w * 3;
-        for (int x = 0; x < v->w; ++x) {
-            row[x * 4] = src[x * 3];
-            row[x * 4 + 1] = src[x * 3 + 1];
-            row[x * 4 + 2] = src[x * 3 + 2];
-            row[x * 4 + 3] = 255;
-        }
+        canvas_rgb_row(CANVAS_PIXELS(c, left, top + y), v->rgb + (size_t)y * v->w * 3, v->w);
     }
     if (v->slideshow) {
         cells_init(cells);
@@ -494,6 +487,7 @@ static void slide_draw(Screen *s, App *a, Canvas *c, Cells *cells)
     if (cand.active && cand.shown > 0) {
         int rows = cand.shown > FD_ROWS - 3 ? FD_ROWS - 3 : cand.shown;
         size_t bytes = (size_t)c->w * 4 * 24;
+        raster_scratch(v->bands, cells);
         for (int y = FD_LINE - rows; y < FD_LINE; ++y) memcpy(CANVAS_ROW(c, y * 24), CANVAS_ROW(v->bands, y * 24), bytes);
     }
     raster_boxes(c, cells);
@@ -521,6 +515,7 @@ Screen *slideview_create(App *a, const char *path)
         if (v) { free(v->path); free(v); }
         return NULL;
     }
+    v->bands->w = v->bands->h = 0;
     v->list_slide = -1;
     undo_init(&v->undo, step_free);
     v->screen = (Screen){ v, slide_key, slide_draw, 1, NULL, slide_destroy };

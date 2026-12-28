@@ -47,6 +47,10 @@ else APP=. SEND=. ICONS=data/icons BOOK_ART=data/book/art VOICES=data/voices
 fi
 
 echo "== send $SEND to $BUILD_HOST:$BUILD_DIR"
+# tar only adds and overwrites: a file deleted here stayed on the build host and
+# make_deb.sh packed it (eight scripts dropped in 1.19 were in the 1.21 .deb).
+# Empty the copies of the source directories that are packed whole.
+ssh "$BUILD_HOST" "cd $BUILD_DIR 2>/dev/null || exit 0; rm -rf ./$APP/pomera ./$APP/scripts/pomera ./$BOOK_ART ./$APP/public/manual ./$APP/docs/manual"
 { git ls-files -z --cached --others --exclude-standard $SEND |
 	xargs -0 -n 200 sh -c 'for f; do [ -f "$f" ] && printf "%s\0" "$f"; done' sh; } |
 	COPYFILE_DISABLE=1 tar --null -T - -czf - |
@@ -71,9 +75,9 @@ LIBS="libmupdf.so.25.1 libjbig2dec.so.0 libgumbo.so.3 libmujs.so.3 liblhasa.so.0
 DIST=$APP/build/dist
 rm -rf "$DIST" && mkdir -p "$DIST/bin" "$DIST/lib" "$DIST/libexec"
 # fdtp-localsend (LocalSend, OpenSSL) goes beside fdtp, where fdtp looks first.
-ssh "$BUILD_HOST" "tar -chf - -C $BUILD_DIR/$APP/build-arm-linux-gnueabihf fdtp fdtp-localsend $(ssh "$BUILD_HOST" "test -f $BUILD_DIR/$APP/build-arm-linux-gnueabihf/fdtp-dict" && echo fdtp-dict) -C $SYSROOT/usr/lib/arm-linux-gnueabihf $LIBS -C $SYSROOT/usr/bin zip lhasa" |
+ssh "$BUILD_HOST" "tar -chf - -C $BUILD_DIR/$APP/build-arm-linux-gnueabihf fdtp fdtp-localsend fdtp-video $(ssh "$BUILD_HOST" "test -f $BUILD_DIR/$APP/build-arm-linux-gnueabihf/fdtp-dict" && echo fdtp-dict) -C $SYSROOT/usr/lib/arm-linux-gnueabihf $LIBS -C $SYSROOT/usr/bin zip lhasa" |
 	tar -C "$DIST" -xf -
-mv "$DIST/fdtp" "$DIST/bin/fdtp.new"; mv "$DIST/fdtp-localsend" "$DIST/zip" "$DIST/bin/"; mv "$DIST/lhasa" "$DIST/libexec/"
+mv "$DIST/fdtp" "$DIST/bin/fdtp.new"; mv "$DIST/fdtp-localsend" "$DIST/fdtp-video" "$DIST/zip" "$DIST/bin/"; mv "$DIST/lhasa" "$DIST/libexec/"
 # fdtp-dict (the stock dictionaries' reader) beside fdtp, when it was built
 [ ! -f "$DIST/fdtp-dict" ] || mv "$DIST/fdtp-dict" "$DIST/bin/"
 for f in $LIBS; do mv "$DIST/$f" "$DIST/lib/"; done

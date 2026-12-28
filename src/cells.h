@@ -61,6 +61,9 @@ typedef struct {
     CellBox boxes[CELLS_BOXES];
     int line_count;
     CellLine lines[CELLS_LINES];
+    /* cells_scrolled: rows move_first .. move_last are on the canvas already,
+     * move_by rows lower (negative: higher). 0: nothing to move. */
+    int move_by, move_first, move_last;
 } Cells;
 /* Sets the grid size: at least 80 x 25, at most FD_COLS_MAX x FD_ROWS_MAX.
  * Cells drawn before keep their contents; screens lay out anew. */
@@ -92,6 +95,11 @@ int cells_same_boxes(const Cells *a, const Cells *b);
 /* Adds a line (CellLine) to the last box added; -1 when there is no box or
  * no room. */
 int cells_box_line(Cells *c, int vertical, int at, int from, int to);
+/* next is about to replace old, whose cells are all on the canvas: when a
+ * block of at least 8 rows has only moved up or down (a text scrolled), its
+ * place goes to next->move_* and its cells need not be drawn (dirty 0);
+ * raster_update moves their pixels. Call it with next->dirty worked out. */
+void cells_scrolled(const Cells *old, Cells *next);
 /* Horizontal lines through rows (Cells.separators). */
 static inline void cells_separator(Cells *c, int row)
 { if (row >= 0 && row < FD_ROWS_MAX) c->separators[row / 32] |= 1u << (row % 32); }

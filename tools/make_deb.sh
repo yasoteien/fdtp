@@ -99,6 +99,9 @@ BINARIES=("$BINARY")
 # the AGPL. Built only where its source is (not in the public tree).
 # Packaged in the armhf .deb only, and only when it needs nothing but libc:
 # it must never link FDTP or FDTP's libraries (MuPDF is AGPL).
+# fdtp-video (the video player), when there was a C++ compiler.
+VIDEO_BINARY=$(dirname "$BINARY")/fdtp-video
+[ ! -f "$VIDEO_BINARY" ] || BINARIES+=("$VIDEO_BINARY")
 DICT_BINARY=$(dirname "$BINARY")/fdtp-dict
 [ "$ARCH" = armhf ] && [ -f "$DICT_BINARY" ] || DICT_BINARY=
 if [ -n "$DICT_BINARY" ]; then
@@ -141,6 +144,9 @@ if [ -d "$SYSROOT/debs" ]; then
 fi
 package_of() { # SONAME -> the Debian package of ARCH that has it
 	local so=$1 hit
+	# The compiler's own libraries (fdtp-video is C++) come with the cross
+	# compiler, under other names than the target's packages.
+	case $so in libstdc++.so.6) echo libstdc++6; return ;; libgcc_s.so.1) echo libgcc-s1; return ;; esac
 	hit=$(dpkg -S "*/$TRIPLET/$so" "/usr/lib/$so" "/lib/$so" "/usr/lib64/$so" "/lib64/$so" 2>/dev/null |
 		sed -n "s|^\([^:, ]*\):$ARCH: \(.*\)$|\1 \2|p" |
 		awk -v so="$so" -v t="$TRIPLET" '$2 ~ ("/" t "/" so "$") || $2 == "/usr/lib/" so || $2 == "/lib/" so || $2 == "/usr/lib64/" so || $2 == "/lib64/" so { print $1 }' | sort -u)
@@ -185,6 +191,10 @@ if [ -f "$LOCALSEND_BINARY" ]; then
 	inst 755 "$LOCALSEND_BINARY" /usr/bin/fdtp-localsend
 	"$TRIPLET-strip" --strip-unneeded --remove-section=.comment --remove-section=.note "$STAGE/usr/bin/fdtp-localsend"
 fi
+if [ -f "$VIDEO_BINARY" ]; then
+	inst 755 "$VIDEO_BINARY" /usr/bin/fdtp-video
+	"$TRIPLET-strip" --strip-unneeded --remove-section=.comment --remove-section=.note "$STAGE/usr/bin/fdtp-video"
+fi
 if [ -n "$DICT_BINARY" ]; then
 	inst 755 "$DICT_BINARY" /usr/bin/fdtp-dict
 	"$TRIPLET-strip" --strip-unneeded --remove-section=.comment --remove-section=.note "$STAGE/usr/bin/fdtp-dict"
@@ -215,7 +225,17 @@ awk -v lic="$LICENSE" -v dict="${DICT_BINARY:+yes}" '
 	{ print }' "$PKGDIR/copyright" > "$STAGE$DOC/copyright"
 gzip -9n -c "$PKGDIR/changelog" > "$STAGE$DOC/changelog.Debian.gz"
 chmod 644 "$STAGE$DOC/copyright" "$STAGE$DOC/changelog.Debian.gz"
-# The Pomera scripts; those starting with #! executable.
+# The Pomera scripts; those starting with #! executable. Only the files named
+# here are packed, and any other file stops the build: a script dropped from the
+# source may still be in an old build directory (the 1.21 .deb had eight).
+POMERA_FILES='install_pomera.sh pomera-kernel.asc pomera_atok_mozc.py pomera_kernel_apt.sh
+pomera_mount_dict.sh pomera_mount_internal.sh pomera_questions.sh pomera_setup.sh pomera_wifi_ps.sh'
+for b in $POMERA_FILES; do [ -f "$PDIR/$b" ] || die "$PDIR/$b missing"; done
+for f in "$PDIR"/*; do
+	b=$(basename "$f")
+	case " $(echo $POMERA_FILES) " in *" $b "*) continue ;; esac
+	[ "$b" = __pycache__ ] || die "$f: not in POMERA_FILES (left from an older version? remove it, or add it to the list)"
+done
 for f in "$PDIR"/*.sh "$PDIR"/*.py "$PDIR"/*.service "$PDIR"/*.asc; do
 	[ -f "$f" ] || continue   # a pattern with no file (no *.service since 1.19)
 	b=$(basename "$f")

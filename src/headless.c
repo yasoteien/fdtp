@@ -68,7 +68,7 @@ void headless_fit(ScriptRunner *r,App *a,Canvas *c,Cells *cells)
 {
     ScreenSize want=app_screen_choice(a,r->size_cols,r->size_rows,r->display_w,r->display_h);
     if(!app_screen_differs(want)) return;
-    screen_apply(want); canvas_fit(c); cells_invalidate(cells); a->changed=1;
+    screen_apply(want); canvas_init(c); cells_invalidate(cells); a->changed=1;
 }
 _Static_assert(FILER_POINT==0 && FILER_SELECT==1 && FILER_TOGGLE==2 && FILER_RANGE==3, "CLICK: in keys.c");
 int headless_script_step(ScriptRunner *r,App *a,Canvas *c,Cells *cells,double now)

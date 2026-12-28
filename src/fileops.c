@@ -411,6 +411,7 @@ static const char *kind_name(LauncherKind k)
     case LAUNCHER_DOC: return T("文書（Word）"); case LAUNCHER_SLIDE: return T("スライド（PowerPoint）");
     case LAUNCHER_ARCHIVE: return T("書庫"); case LAUNCHER_EXTERNAL: return T("外部コマンドで開く形式");
     case LAUNCHER_NOVEL: return T("小説"); case LAUNCHER_MIDI: return T("MIDI（Retro MIDI Player）");
+    case LAUNCHER_VIDEO: return T("動画");
     case LAUNCHER_TEXT: default: return T("テキスト");
     }
 }

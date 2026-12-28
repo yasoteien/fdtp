@@ -1,3 +1,20 @@
+fdtp (1.23-1) trixie; urgency=medium
+
+  * Pomera DM250: Enter or v on .mp4, .mov and .m4v plays the video on the
+    whole screen (H.264 and H.265, 8 bit, up to 1920x1080, no sound), with
+    pomera-kernel 2026.12.29 or later.
+  * bind KEY EXEC "command" in ~/.fdtprc starts a program that draws on the
+    screen itself with a key in the filer.
+  * Pomera DM250: FDTP draws on the display controller directly, without the
+    GPU, and as before where that is not possible.
+  * Reading aloud goes on when the audio output does not answer: it says so
+    and plays the sentence again.
+  * Stopping reading aloud no longer freezes the screen when a USB audio
+    device does not answer.
+  * Animated GIFs run at their own speed.
+
+ -- yasoteien <263659156+yasoteien@users.noreply.github.com>  Tue, 29 Dec 2026 12:00:00 +0900
+
 fdtp (1.22-1) trixie; urgency=medium
 
   * Pomera DM250: Alt+e in the filer opens the file in the Pomera's own

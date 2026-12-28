@@ -26,37 +26,53 @@ static int dims(int w,int h,int c){return w>0&&h>0&&w<=1000000&&h<=1000000&&(uin
 /* Integer overlap weights give exact box/area resampling, including fractional
  * edges. Only one destination row of accumulation is held. The picture is
  * never enlarged (img_size), so a source dot reaches at most two destination
- * columns: those and their weights are worked out once per column in
- * box_init (no 64-bit division per dot, slow on the Pomera's ARMv7). A row
- * is first summed across in integers (row: at most 255 * sw a column), then
- * added with its vertical weight; every sum stays an exact integer, as when
- * each dot was weighted in double. The tables live in the same block as sum
- * (callers free(b.sum)). */
-typedef struct {int ox,w0,w1;} BoxCol;
-typedef struct {int sw,sh,dw,dh; Img *im; double *sum; BoxCol *col; uint32_t *row;} Box;
+ * columns. Worked out once per destination column in box_init: the dots
+ * wholly inside it (n from x, each weighing dw) and the weights of the ones
+ * cut by its edges (lw of the dot before x, rw of the one after). A row is
+ * first summed across, then added with its vertical weight. Every sum is an
+ * exact integer: in 32 bits while 255.5 * sw * sh fits (16 million dots), in
+ * double above. The tables live in the same block as sum (callers free it).
+ * The same size is a copy (docs/hwaccel/FDTP.md 5.2). */
+typedef struct {int x,n;uint32_t lw,rw;} BoxCol;
+typedef struct {int sw,sh,dw,dh,small; Img *im; double *sum; uint32_t *sum32; BoxCol *col; uint32_t *row;} Box;
 static int box_init(Box *b,int sw,int sh,int mw,int mh,Img *im){
  int w,h;img_size(sw,sh,mw,mh,&w,&h);if(!dims(w,h,3)||img_alloc(im,w,h))return -1;
- memset(b,0,sizeof(*b));b->sw=sw;b->sh=sh;b->dw=w;b->dh=h;b->im=im;
- b->sum=calloc(1,(size_t)w*3*sizeof(double)+(size_t)sw*sizeof(BoxCol)+((size_t)w+1)*3*sizeof(uint32_t));if(!b->sum)return -1;
- b->col=(BoxCol*)(b->sum+(size_t)w*3);b->row=(uint32_t*)(b->col+sw);
- for(int x=0;x<sw;x++){int64_t l=(int64_t)x*w,r=l+w;int ox=(int)(l/sw);int64_t z=(int64_t)(ox+1)*sw;
-  b->col[x].ox=ox;b->col[x].w0=(int)((r<z?r:z)-l);b->col[x].w1=w-b->col[x].w0;}
+ memset(b,0,sizeof(*b));b->sw=sw;b->sh=sh;b->dw=w;b->dh=h;b->im=im;b->small=(uint64_t)sw*sh<=16800000;
+ b->sum=calloc(1,(size_t)w*3*sizeof(double)+(size_t)w*sizeof(BoxCol)+(size_t)w*3*sizeof(uint32_t));if(!b->sum)return -1;
+ b->sum32=(uint32_t*)b->sum;b->col=(BoxCol*)(b->sum+(size_t)w*3);b->row=(uint32_t*)(b->col+w);
+ /* Dot x covers [x*w, (x+1)*w), column ox [ox*sw, (ox+1)*sw). */
+ for(int ox=0;ox<w;ox++){int64_t l=(int64_t)ox*sw,r=l+sw;int first=(int)((l+w-1)/w),end=(int)(r/w);
+  b->col[ox]=(BoxCol){first,end-first,(uint32_t)((int64_t)first*w-l),(uint32_t)(r-(int64_t)end*w)};}
  return 0;
 }
 static void box_row(Box *b,const unsigned char *row,int y){
- uint32_t *h=b->row;memset(h,0,((size_t)b->dw+1)*3*sizeof(*h));
- for(int x=0;x<b->sw;x++){
-  const BoxCol *k=b->col+x;const unsigned char *p=row+x*3;uint32_t *d=h+k->ox*3,w0=(uint32_t)k->w0,w1=(uint32_t)k->w1;
-  d[0]+=p[0]*w0;d[1]+=p[1]*w0;d[2]+=p[2]*w0;d[3]+=p[0]*w1;d[4]+=p[1]*w1;d[5]+=p[2]*w1;
+ if(b->sw==b->dw&&b->sh==b->dh){memcpy(b->im->pixels+(size_t)y*b->dw*3,row,(size_t)b->dw*3);return;}
+ uint32_t *h=b->row;const uint32_t w=(uint32_t)b->dw;const int n3=b->dw*3;
+ for(int ox=0;ox<b->dw;ox++,h+=3){
+  const BoxCol *k=b->col+ox;const unsigned char *p=row+(size_t)k->x*3;uint32_t r=0,g=0,bl=0;
+  for(int n=k->n;n>0;n--,p+=3){r+=p[0];g+=p[1];bl+=p[2];}
+  r*=w;g*=w;bl*=w;
+  if(k->rw){r+=p[0]*k->rw;g+=p[1]*k->rw;bl+=p[2]*k->rw;}
+  if(k->lw){p=row+(size_t)(k->x-1)*3;r+=p[0]*k->lw;g+=p[1]*k->lw;bl+=p[2]*k->lw;}
+  h[0]=r;h[1]=g;h[2]=bl;
  }
+ h=b->row;
  int ya=(int)((int64_t)y*b->dh/b->sh),yb=(int)(((int64_t)(y+1)*b->dh-1)/b->sh);
  for(int oy=ya;oy<=yb;oy++){
   int64_t yl=(int64_t)y*b->dh,yr=(int64_t)(y+1)*b->dh;
   int64_t a=(int64_t)oy*b->sh,z=(int64_t)(oy+1)*b->sh;
-  double wy=(double)((yr<z?yr:z)-(yl>a?yl:a));
-  for(int x=0;x<b->dw*3;x++)b->sum[x]+=h[x]*wy;
-  if(yr>=z){double area=(double)b->sw*b->sh;unsigned char *dst=b->im->pixels+(size_t)oy*b->dw*3;
-   for(int x=0;x<b->dw*3;x++){dst[x]=(unsigned char)(b->sum[x]/area+.5);b->sum[x]=0;}}
+  int64_t wy=(yr<z?yr:z)-(yl>a?yl:a);unsigned char *dst=b->im->pixels+(size_t)oy*b->dw*3;
+  if(b->small){
+   uint32_t *sum=b->sum32,v=(uint32_t)wy;for(int x=0;x<n3;x++)sum[x]+=h[x]*v;
+   if(yr>=z){
+    /* Rounded to the nearest, halves up: the estimate is off by one at most. */
+    const uint32_t area=(uint32_t)b->sw*(uint32_t)b->sh;const double inv=1./area;
+    for(int x=0;x<n3;x++){uint32_t t=sum[x]+area/2,q=(uint32_t)(t*inv),e=q*area;if(e>t)q--;else if(t-e>=area)q++;dst[x]=(unsigned char)q;sum[x]=0;}
+   }
+  } else {
+   for(int x=0;x<n3;x++)b->sum[x]+=h[x]*(double)wy;
+   if(yr>=z){double area=(double)b->sw*b->sh;for(int x=0;x<n3;x++){dst[x]=(unsigned char)(b->sum[x]/area+.5);b->sum[x]=0;}}
+  }
  }
 }
 static void metadata(Img *im,int w,int h,unsigned colors,const char *f){im->original_width=w;im->original_height=h;im->colors=colors;im->format=f;}

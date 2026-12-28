@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "raster.h"
 #include "font24.h"
+#include <string.h>
 /* Shadow of a floating box (revision 1 §7): black ground, grey characters. */
 #define SHADOW_BG 0x000000
 #define SHADOW_FG 0x808080
@@ -16,18 +17,6 @@ static void put_rgb(Raster *r, int x, int y, uint32_t rgb)
 static int ink(const Font24Glyph *g, int x, int y)
 {
     return x >= 0 && x < g->width && y >= 0 && y < 16 && ((g->rows[y] >> (g->width - 1 - x)) & 1);
-}
-/* fg over bg with coverage n/4 (0..4). */
-static void blend(Raster *r, int x, int y, uint32_t f, uint32_t b, int n)
-{
-    if (n == 0) { put_rgb(r, x, y, b); return; }
-    if (n == 4) { put_rgb(r, x, y, f); return; }
-    unsigned char *p = CANVAS_PX(r, CANVAS_GRID_X+x, y);
-    for (int i = 0; i < 3; ++i) {
-        int sh = 16 - 8 * i;
-        p[i] = (unsigned char)((((f >> sh) & 255) * n + ((b >> sh) & 255) * (4 - n)) / 4);
-    }
-    p[3] = 255;
 }
 /* What a line pixel at grid pixel (x, y) may do: 0 draw, 1 hidden under a
  * box, 2 in a box shadow (drawn grey). */
@@ -56,8 +45,14 @@ static void lines(Raster *r, const Cells *c, int row)
 {
     const int right = FD_W - 7, inner = FD_W - 12;
     const int d0 = fd_divider(0) * 12 + 6, d1 = fd_divider(1) * 12 + 6, d2 = fd_divider(2) * 12 + 6;
+    /* Between the horizontal lines and the corners only these columns can be
+     * on: the other pixels of those rows are not looked at. */
+    const int upright[] = {5, 6, d0 - 1, d0, d1 - 1, d1, d2 - 1, d2, right - 1, right};
+    const int uprights = (int)(sizeof upright / sizeof upright[0]);
     for (int y = row * 24; y < (row + 1) * 24; ++y) {
-        for (int x = 5; x <= right + 1; ++x) {
+        const int plain = y >= 18 && y < 126 && y != 59 && y != 60;
+        for (int i = 0, n = plain ? uprights : right - 3; i < n; ++i) {
+            const int x = plain ? upright[i] : 5 + i;
             int on = 0;
             if ((y == 11 || y == 12) && x >= 12 && x < inner && !top_gap(c,x)) on = 1;
             if ((y == 131 || y == 132) && x >= 12 && x < inner) on = 1;
@@ -78,20 +73,48 @@ static void lines(Raster *r, const Cells *c, int row)
         }
     }
 }
-static void glyph_cell(Raster *r, const Cell *v, int col, int row, uint32_t f, uint32_t b)
+/* The coverage (0..4 quarters) of a cell's 12 x 24 pixels, kept for the glyphs
+ * drawn lately: working it out takes most of a redraw (docs/hwaccel/FDTP.md). */
+#define COVER_SLOTS 1024
+typedef struct { const Font24Glyph *glyph; int start, blank; unsigned char n[24 * 12]; } Cover;
+static const Cover *cover(const Font24Glyph *g, int start)
 {
-    const Font24Glyph *g = font24_lookup(v->code);
+    static Cover slot[COVER_SLOTS];
+    size_t h = (size_t)((uintptr_t)g / sizeof(*g) * 2 + (start != 0)) % COVER_SLOTS;
+    Cover *k = &slot[h];
+    if (k->glyph == g && k->start == start) return k;
     /* 1.5x by area: output pixel (x, y) covers the 2x2 block of the
      * source upscaled 3x, i.e. source pixels ((2x+dx)/3, (2y+dy)/3). */
-    int start = v->part == 2 ? 12 : 0;
+    int any = 0;
     for (int y = 0; y < 24; ++y)
         for (int x = 0; x < 12; ++x) {
             int ox = start + x, n = 0;
             for (int dy = 0; dy < 2; ++dy)
                 for (int dx = 0; dx < 2; ++dx)
                     n += ink(g, (2 * ox + dx) / 3, (2 * y + dy) / 3);
-            blend(r, col * 12 + x, row * 24 + y, f, b, n);
+            k->n[y * 12 + x] = (unsigned char)n;
+            any |= n;
         }
+    k->glyph = g; k->start = start; k->blank = !any;
+    return k;
+}
+static void glyph_cell(Raster *r, const Cell *v, int col, int row, uint32_t f, uint32_t b)
+{
+    const Cover *k = cover(font24_lookup(v->code), v->part == 2 ? 12 : 0);
+    if (k->blank) { canvas_fill(r, CANVAS_GRID_X + col * 12, row * 24, 12, 24, b); return; }
+    /* bg, fg and the three mixes between them (f over b with n quarters). */
+    CanvasPixel mix[5];
+    for (int n = 0; n < 5; ++n) {
+        uint32_t rgb = 0;
+        for (int sh = 0; sh < 24; sh += 8)
+            rgb |= (((f >> sh & 255) * (uint32_t)n + (b >> sh & 255) * (uint32_t)(4 - n)) / 4) << sh;
+        mix[n] = canvas_pixel(rgb);
+    }
+    const unsigned char *n = k->n;
+    for (int y = 0; y < 24; ++y, n += 12) {
+        CanvasPixel *p = CANVAS_PIXELS(r, CANVAS_GRID_X + col * 12, row * 24 + y);
+        for (int x = 0; x < 12; ++x) p[x] = mix[n[x]];
+    }
 }
 static void render_cell(Raster *r, const Cells *c, int col, int row)
 {
@@ -111,7 +134,11 @@ static void box_frame_row(Raster *r, const Cells *c, int i, int y)
     if (y < yt || y > yb + 1) return;
     int cxl = xl + 7, cxr = xr - 5, cyt = yt + 7, cyb = yb - 5;
     int yr = b->rule ? b->rule * 24 + 11 : -100;
-    for (int x = xl; x <= xr + 1; ++x) {
+    /* A row between the corners and off the rule has only its four edge pixels. */
+    const int edge[] = {xl, xl + 1, xr, xr + 1};
+    const int plain = y >= cyt && y < cyb && y != yr && y != yr + 1;
+    for (int k = 0, n = plain ? 4 : xr + 2 - xl; k < n; ++k) {
+        const int x = plain ? edge[k] : xl + k;
         int on = 0;
         int xcorner = x < cxl || x >= cxr, ycorner = y < cyt || y >= cyb;
         if (xcorner && ycorner) {
@@ -156,38 +183,68 @@ static void boxes_row(Raster *r, const Cells *c, int row)
     for (int i = 0; i < c->box_count; ++i)
         for (int y = row * 24; y < (row + 1) * 24; ++y) { box_frame_row(r, c, i, y); box_lines_row(r, c, i, y); }
 }
+/* Row row of the cells: every cell, or only those marked dirty (the lines are
+ * drawn again over them all the same). The range of cells drawn in *from and
+ * *to (exclusive). */
+static void raster_row(Raster *r, Cells *c, int row, int all, int *from, int *to)
+{
+    *from = FD_COLS; *to = 0;
+    for (int col = 0; col < FD_COLS; ++col) {
+        if (!all && !c->dirty[row][col]) continue;
+        render_cell(r, c, col, row);
+        c->dirty[row][col] = 0;
+        if (col < *from) *from = col;
+        *to = col + 1;
+    }
+    if (*to <= *from) return;
+    if (c->frame && row <= 5) lines(r,c,row);
+    if (cells_has_separator(c, row))
+        for (int y=row*24+11;y<=row*24+12;++y)
+            for (int x=0;x<FD_W;++x) line_pixel(r,c,x,y);
+    if (c->box_count) boxes_row(r,c,row);
+}
 int raster_update(Raster *r, Cells *c, FDRect out[FD_ROWS_MAX])
 {
     int count = 0;
+    const int all = c->lines_dirty || r->full_dirty;
+    const int moved = c->move_by && !all;
+    /* A scrolled text: its pixels are moved, not drawn (cells_scrolled). */
+    if (moved)
+        memmove(CANVAS_ROW(r, c->move_first * 24), CANVAS_ROW(r, (c->move_first + c->move_by) * 24),
+                (size_t)r->w * 4 * 24 * (size_t)(c->move_last - c->move_first + 1));
     for (int row = 0; row < FD_ROWS; ++row) {
-        int changed = c->lines_dirty || r->full_dirty;
-        for (int col = 0; col < FD_COLS; ++col) changed |= c->dirty[row][col];
-        if (!changed) continue;
-        for (int col = 0; col < FD_COLS; ++col) {
-            render_cell(r, c, col, row);
-            c->dirty[row][col] = 0;
-        }
-        if (c->frame && row <= 5) lines(r,c,row);
-        if (cells_has_separator(c, row))
-            for (int y=row*24+11;y<=row*24+12;++y)
-                for (int x=0;x<FD_W;++x) line_pixel(r,c,x,y);
-        if (c->box_count) boxes_row(r,c,row);
-        out[count++] = (FDRect){0,row*24,CANVAS_W,24};
+        int from, to;
+        raster_row(r, c, row, all, &from, &to);
+        if (moved && row >= c->move_first && row <= c->move_last) { from = 0; to = FD_COLS; }
+        if (to <= from) continue;
+        /* The margins beside the grid are part of the first and last cells. */
+        int x0 = from == 0 ? 0 : CANVAS_GRID_X + from * 12, x1 = to == FD_COLS ? CANVAS_W : CANVAS_GRID_X + to * 12;
+        out[count++] = (FDRect){x0,row*24,x1-x0,24};
     }
     c->lines_dirty = 0;
+    c->move_by = 0;
     r->full_dirty = 0;
     return count;
 }
 void raster_bands(Canvas *c, Canvas *scratch, Cells *cells, int line)
 {
+    /* Only the rows needed, not the whole screen (the rest of scratch is
+     * undefined; raster_scratch draws it all). */
+    canvas_fit(scratch);
+    const int rows[] = {0, FRAME_BOTTOM, FD_BAND, FD_LINE};
+    size_t bytes = (size_t)c->w * 4 * 24;
+    for (int i = 0; i < (line ? 4 : 3); ++i) {
+        int from, to;
+        canvas_fill(scratch, 0, rows[i] * 24, scratch->w, 24, 0x000055);
+        raster_row(scratch, cells, rows[i], 1, &from, &to);
+        memcpy(CANVAS_ROW(c, rows[i] * 24), CANVAS_ROW(scratch, rows[i] * 24), bytes);
+    }
+}
+void raster_scratch(Canvas *scratch, Cells *cells)
+{
     canvas_init(scratch);
     FDRect rect[FD_ROWS_MAX];
     raster_update(scratch, cells, rect);
-    size_t bytes = (size_t)c->w * 4 * 24;
-    memcpy(CANVAS_ROW(c, 0), CANVAS_ROW(scratch, 0), bytes);
-    memcpy(CANVAS_ROW(c, FRAME_BOTTOM * 24), CANVAS_ROW(scratch, FRAME_BOTTOM * 24), bytes);
-    memcpy(CANVAS_ROW(c, FD_BAND * 24), CANVAS_ROW(scratch, FD_BAND * 24), bytes);
-    if (line) memcpy(CANVAS_ROW(c, FD_LINE * 24), CANVAS_ROW(scratch, FD_LINE * 24), bytes);
 }
 void raster_boxes(Canvas *r, const Cells *c)
 {

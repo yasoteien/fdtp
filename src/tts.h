@@ -8,7 +8,13 @@
  * text sentence by sentence. Synthesis is the outside program open_jtalk,
  * playback pw-play (PipeWire) or aplay (ALSA plughw); both run as child
  * processes, never linked. No thread: the screen's tick calls tts_poll,
- * which looks at the children with waitpid(WNOHANG).
+ * which looks at the children with waitpid(WNOHANG). No call here waits for
+ * a child (tts_stop: 20 ms at most), as a USB device that does not answer
+ * can keep a player in the kernel for many seconds.
+ *
+ * An output that does not open, stops taking the sound or goes away does
+ * not end the reading: the band says so, and the piece is played again
+ * after 2, 4, 8 and then every 10 seconds until a key stops it.
  *
  * The text comes from the caller through a TtsRead: one paragraph (a line,
  * a block) at a time, each code point with the caller's own place (two
@@ -27,6 +33,7 @@
  * FDTP_TTS_PLAYER (the player, called with the WAV file only; no search for
  * the output then), FDTP_TTS_DIC, FDTP_TTS_VOICES (the dictionary and the
  * voices' directory), FDTP_TTS_NO_PIN=1 (children not kept off CPU0),
+ * FDTP_TTS_ASOUND=DIR (for /proc/asound),
  * FDTP_TTS_LOG=FILE (one line per synthesis and playback start and end, to
  * measure the gaps between sentences). */
 #include <stddef.h>
@@ -60,16 +67,17 @@ int tts_start(const AppSettings *s, void *owner, TtsRead read, void *ctx, TtsPos
 /* 1 while owner is reading (synthesising, playing or connecting). */
 int tts_active(const void *owner);
 /* Stops owner's reading (nothing when owner is not reading): the children
- * are stopped and reaped, the WAV files removed. */
+ * are told to stop, the WAV files removed. Those that do not end at once are
+ * reaped later by tts_poll and tts_reap. */
 void tts_stop(const void *owner);
 enum { TTS_NOTHING, TTS_SENTENCE, TTS_BAND, TTS_END, TTS_ERROR };
 /* From the screen's tick: moves the reading on. TTS_SENTENCE: a sentence
  * began to play, [*start, *end) in the reader's places; TTS_END: the text
  * has been read to its end; TTS_ERROR: stopped, tts_message() says why;
- * TTS_BAND: only the band changed (Bluetooth has connected).
+ * TTS_BAND: only the band changed (connecting, no sound, playing again).
  * TTS_NOTHING otherwise (and for another owner). */
 int tts_poll(void *owner, TtsPos *start, TtsPos *end);
-/* Reaps finished children (the warm-up) while no screen polls; from the
+/* Reaps finished children (the warm-up, stopped ones) while no screen polls; from the
  * main loop. */
 void tts_reap(void);
 /* The last error, or the band while reading: 「読み上げ中（声・出力先）  何かキーで止める」. */

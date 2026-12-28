@@ -8,7 +8,8 @@
 #include "commands.h"
 #define APP_SCREENS 16
 #define APP_EXTERNAL_ARGS 72
-enum { APP_EXTERNAL_PAUSE=1, APP_EXTERNAL_TERMINAL=2 };
+enum { APP_EXTERNAL_PAUSE=1, APP_EXTERNAL_TERMINAL=2,
+       APP_EXTERNAL_DIRECT=4 /* bound with EXEC: no terminal; FDTP says so when it does not start or ends at once */ };
 typedef struct { char *argv[APP_EXTERNAL_ARGS]; char *cwd; unsigned flags; int pending; } ExternalRequest;
 /* The ~/.fdtprc variables (stage 1c, config.c). Empty strings: not set.
  * sorttype uses FDclone's numbers: 0 none, 1 name, 2 extension, 3 size,

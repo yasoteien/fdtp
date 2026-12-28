@@ -9,6 +9,7 @@
  * the file itself (an incremental update). Item 39: Alt+p opens the PDF menu
  * (pdftools.h) on the file and its page. */
 #define _POSIX_C_SOURCE 200809L
+#include "fill.h"
 #include "i18n.h"
 #include "pdfview.h"
 #include "app.h"
@@ -223,7 +224,8 @@ static int render(PdfView *v, App *a)
     fz_var(pix); fz_var(dev);
     fz_try(ctx) {
         pix = fz_new_pixmap_with_bbox(ctx, fz_device_rgb(ctx), box, NULL, 0);
-        fz_clear_pixmap_with_value(ctx, pix, 255);
+        /* fz_clear_pixmap_with_value(ctx, pix, 255), with fill.h's pauses. */
+        fill_bytes(fz_pixmap_samples(ctx, pix), 255, (size_t)fz_pixmap_stride(ctx, pix) * (size_t)fz_pixmap_height(ctx, pix));
         dev = fz_new_draw_device(ctx, fz_identity, pix);
         fz_run_display_list(ctx, v->list, dev, ctm, fz_rect_from_irect(box), NULL);
         fz_close_device(ctx, dev);
@@ -1149,11 +1151,8 @@ static void pdf_draw(Screen *s, App *a, Canvas *c, Cells *cells)
         for (int y = 0; y < h; y++) {
             int cy = oy + y; if (cy < VIEW_TOP || cy >= VIEW_TOP + VIEW_H) continue;
             const unsigned char *row = sm + (size_t)y * stride;
-            for (int x = 0; x < w; x++) {
-                int cx = ox + x; if (cx < 0 || cx >= VIEW_W) continue;
-                unsigned char *p = CANVAS_PX(c, VIEW_LEFT + cx, cy);
-                memcpy(p, row + x * 3, 3); p[3] = 0xff;
-            }
+            int from = ox < 0 ? -ox : 0, to = ox + w > VIEW_W ? VIEW_W - ox : w;
+            if (from < to) canvas_rgb_row(CANVAS_PIXELS(c, VIEW_LEFT + ox + from, cy), row + from * 3, to - from);
         }
         if (v->hit_page == v->list_page && v->hit_page == v->page && v->hit_count && !v->writing) {
             fz_rect r = hit_rect(v); int x0, y0, x1, y1;
@@ -1199,7 +1198,7 @@ static void pdf_draw(Screen *s, App *a, Canvas *c, Cells *cells)
     if (v->pending) cells_text(cells, FD_COLS - 7, FD_BAND, T("描画中"), BG, YELLOW, 7);
     widgets_draw(&a->widgets, cells);
     raster_bands(c, v->bands, cells, line || widgets_row23(&a->widgets));
-    if (v->input == INPUT_NOTE) copy_candidates(c, v->bands, cells);
+    if (v->input == INPUT_NOTE) raster_scratch(v->bands, cells), copy_candidates(c, v->bands, cells);
     raster_boxes(c, cells);
     c->full_dirty = 1;
 }
@@ -1241,6 +1240,7 @@ Screen *pdfview_create(App *a, const char *path)
         if (v) { free(v->path); free(v->dir); free(v->bands); free(v); }
         return NULL;
     }
+    v->bands->w = v->bands->h = 0;
     v->base = slash ? v->path + (slash - path) + 1 : v->path;
     v->names[0] = v->base;
     v->screen = (Screen){ v, pdf_key, pdf_draw, 1, pdf_tick, pdf_destroy };

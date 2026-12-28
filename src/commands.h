@@ -16,7 +16,8 @@
  * COMMAND_SHELL_ID), 0 for internal commands. comment is the `:comment`. */
 typedef struct { Key key; const char *id; const char *dir_id; int shell; char comment[COMMAND_COMMENT]; } CommandBinding;
 typedef struct { Key from, to; } CommandKeymap;
-typedef struct { char text[COMMAND_TEXT]; int used; } CommandShell;
+/* direct: `bind KEY EXEC "command"`, a program that draws on the display itself. */
+typedef struct { char text[COMMAND_TEXT]; int used, direct; } CommandShell;
 typedef struct CommandTable {
     CommandBinding bindings[COMMAND_BINDINGS]; size_t count;
     CommandKeymap keymaps[COMMAND_KEYMAPS]; size_t map_count;
@@ -32,7 +33,7 @@ int commands_bind(CommandTable *table, const Key *key, const char *id);
 /* dir_id and comment may be NULL. Returns 0, or -1 (unknown id/full table). */
 int commands_bind_full(CommandTable *table, const Key *key, const char *id, const char *dir_id, const char *comment);
 /* command is copied (at most COMMAND_TEXT-1 bytes, else -1). */
-int commands_bind_shell(CommandTable *table, const Key *key, const char *command, const char *comment);
+int commands_bind_shell(CommandTable *table, const Key *key, const char *command, int direct, const char *comment);
 /* Removes the key's entry. Returns 0, or -1 when the key was not bound. */
 int commands_unbind(CommandTable *table, const Key *key);
 int commands_keymap(CommandTable *table, const Key *from, const Key *to);
@@ -40,6 +41,8 @@ int commands_keymap(CommandTable *table, const Key *from, const Key *to);
 const CommandBinding *commands_find(const CommandTable *table, const Key *key);
 /* The shell command of a binding, or NULL for an internal command. */
 const char *commands_shell(const CommandTable *table, const CommandBinding *binding);
+/* 1 when that command was bound with EXEC. */
+int commands_shell_direct(const CommandTable *table, const CommandBinding *binding);
 const char *commands_lookup(const CommandTable *table, const Key *key);
 int commands_known(const char *id);
 /* The static identifier equal to name, or NULL. */

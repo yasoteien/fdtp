@@ -28,7 +28,7 @@ typedef struct {
     char *text;   /* R_TEXT/R_SKIP: the physical lines, joined with \n */
     char *trail;  /* "# ..." after an understood line, or NULL */
     char name[32]; char *value;                               /* R_SET */
-    Key key; const char *id, *dir_id; char *shell, *comment;  /* R_BIND */
+    Key key; const char *id, *dir_id; char *shell, *comment; int direct;  /* R_BIND */
     char *ext, *target; int internal;                         /* R_LAUNCH */
 } Record;
 typedef struct { Record *items; size_t count, capacity; char *path; } Layer;
@@ -516,9 +516,12 @@ static int parse_line(const char *line, Record *out)
     if (is_word(&w[0], "bind")) {
         if (sp.count < 3 || !config_key_parse(w[1].text, &out->key)) goto done;
         int at = 3;
-        if (w[2].quoted) {
-            if (!*w[2].text || strlen(w[2].text) >= COMMAND_TEXT) goto done;
-            out->shell = strdup(w[2].text); out->id = COMMAND_SHELL_ID;
+        out->direct = is_word(&w[2], "EXEC");
+        const Word *text = &w[2 + out->direct];
+        if (out->direct && (sp.count < 4 || !text->quoted)) goto done;
+        if (text->quoted) {
+            if (!*text->text || strlen(text->text) >= COMMAND_TEXT) goto done;
+            out->shell = strdup(text->text); out->id = COMMAND_SHELL_ID; at += out->direct;
         } else {
             if (!(out->id = commands_id(w[2].text))) goto done;
             if (sp.count > 3 && w[3].text[0] != ':') { if (!(out->dir_id = commands_id(w[3].text))) goto done; at = 4; }
@@ -666,7 +669,7 @@ static int apply_all(App *a)
             Record *r = &l->items[j];
             if (r->kind == R_SET) variable_apply(&a->settings, r->name, r->value);
             else if (r->kind == R_BIND) {
-                int e = r->shell ? commands_bind_shell(&a->commands, &r->key, r->shell, r->comment)
+                int e = r->shell ? commands_bind_shell(&a->commands, &r->key, r->shell, r->direct, r->comment)
                                  : commands_bind_full(&a->commands, &r->key, r->id, r->dir_id, r->comment);
                 if (e < 0) ++failed;
             }
@@ -774,7 +777,7 @@ int config_bind(App *a, CommandTable *table, const char *key, const char *comman
 {
     Record r;
     if (!table || !key || !command || !parse_text("bind", key, command, &r) || r.kind != R_BIND) { app_notice(a, T("キーの割り当てが正しくありません")); return -1; }
-    int e = r.shell ? commands_bind_shell(table, &r.key, r.shell, r.comment) : commands_bind_full(table, &r.key, r.id, r.dir_id, r.comment);
+    int e = r.shell ? commands_bind_shell(table, &r.key, r.shell, r.direct, r.comment) : commands_bind_full(table, &r.key, r.id, r.dir_id, r.comment);
     record_free(&r);
     if (e < 0) app_notice(a, T("キーの割り当てが入りません"));
     return e;
@@ -804,9 +807,9 @@ static void put_quoted(Buf *b, const char *s, int dollar)
     }
     putc_(b, '"');
 }
-static void put_rhs(Buf *b, const char *id, const char *dir_id, const char *shell, const char *comment)
+static void put_rhs(Buf *b, const char *id, const char *dir_id, const char *shell, int direct, const char *comment)
 {
-    if (shell) put_quoted(b, shell, 0);
+    if (shell) { if (direct) puts_(b, "EXEC "); put_quoted(b, shell, 0); }
     else { puts_(b, id); if (dir_id) { putc_(b, ' '); puts_(b, dir_id); } }
     if (comment && *comment) { puts_(b, " :"); puts_(b, comment); }
 }
@@ -830,7 +833,7 @@ static void put_record(Buf *b, const Record *r)
     case R_BIND:
         if (config_key_name(&r->key, key, sizeof(key)) < 0) snprintf(key, sizeof(key), "?");
         puts_(b, "bind "); puts_(b, key); putc_(b, ' ');
-        put_rhs(b, r->id, r->dir_id, r->shell, r->comment);
+        put_rhs(b, r->id, r->dir_id, r->shell, r->direct, r->comment);
         break;
     case R_LAUNCH:
         puts_(b, "launch ."); puts_(b, r->ext); putc_(b, ' ');
@@ -842,7 +845,7 @@ static void put_record(Buf *b, const Record *r)
 void config_binding_text(const CommandTable *t, const CommandBinding *bd, char *out, size_t size)
 {
     Buf b = {0};
-    put_rhs(&b, bd->id, bd->dir_id, commands_shell(t, bd), bd->comment);
+    put_rhs(&b, bd->id, bd->dir_id, commands_shell(t, bd), commands_shell_direct(t, bd), bd->comment);
     copy_text(out, size, b.fail || !b.p ? "" : b.p); free(b.p);
 }
 
@@ -1054,14 +1057,14 @@ char *config_expand_macros(const char *command, const FileSelection *sel)
     if (b.fail) { free(b.p); return NULL; }
     return b.p ? b.p : strdup("");
 }
-int config_run_shell(App *a, Screen *filer, const char *command)
+int config_run_shell(App *a, Screen *filer, const char *command, int direct)
 {
     FileSelection sel;
     if (filer_selection(filer, &sel) < 0) { app_notice(a, T("メモリが足りません")); return -1; }
     char *line = config_expand_macros(command, &sel);
     if (!line) { app_notice(a, T("メモリが足りません")); return -1; }
     const char *argv[] = {"/bin/sh", "-c", line, NULL};
-    int e = app_request_external_at(a, argv, APP_EXTERNAL_TERMINAL | APP_EXTERNAL_PAUSE, sel.directory);
+    int e = app_request_external_at(a, argv, direct ? APP_EXTERNAL_DIRECT : APP_EXTERNAL_TERMINAL | APP_EXTERNAL_PAUSE, sel.directory);
     free(line);
     if (e < 0) app_notice(a, T("外部コマンドを準備できません"));
     return e;

@@ -4,6 +4,30 @@ All notable changes to FDTP are recorded in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions have two decimal places (0.01, 0.02, ... 1.00); they do not follow Semantic Versioning.
 
+## [1.23] - 2026-12-29
+
+### Added
+
+- Pomera DM250: Enter or `v` on `.mp4`, `.mov` and `.m4v` plays the video on the whole screen (`fdtp-video`): H.264 and H.265, 8 bit, up to 1920x1080, decoded by the video hardware. Picture only, no sound. `Space` pauses, `←` `→` go 5 seconds back and forward (30 with Shift), `↑` `↓` one minute forward and back, `Home` to the beginning, `.` steps one frame while paused, `i` shows the format, `Esc` returns to the file list. Videos with a rotation mark, as phones held upright write them, are turned. It needs pomera-kernel 2026.12.29 or later, on the console; otherwise FDTP says why the video cannot be played.
+- `video` as an internal viewer name for the launcher.
+- `bind KEY EXEC "command"` in `~/.fdtprc` starts a program that draws on the screen itself (a game, an emulator, a player) with a key in the filer, without a terminal around it. The file list comes back when it ends. FDTP says so when the program is not found or ends at once. No key is bound this way by default.
+- For developers: `docs/video-hardware.md` (in Japanese) on using the Pomera DM250's video hardware, with two examples in `examples/video`.
+
+### Changed
+
+- Pomera DM250: FDTP draws on the display controller directly, without the GPU. Pictures and pages open and scroll faster, and nothing is redrawn while the screen does not change. Where that is not possible, FDTP draws as before (`FDTP_DISPLAY=gl` asks for it).
+- Reading aloud goes on when the audio output does not open, stops answering or goes away: the band says so, and the sentence is played again after 2, 4, 8 and then every 10 seconds, until any key stops it.
+- Building `fdtp-video` needs a C++17 compiler. Without one, FDTP is built without it.
+
+### Fixed
+
+- Stopping reading aloud could freeze the screen and the keys for seconds when a USB audio device did not answer.
+- Animated GIFs moved only once a second.
+
+### Known issues
+
+- While a large file is being written to the SD card, a video may stop for a few seconds. It then goes on from the same place.
+
 ## [1.22] - 2026-12-23
 
 ### Added

@@ -10,4 +10,8 @@ MODULES += tts
 $(BUILD)/tts-harness: $(BUILD)/tts.o $(BUILD)/novel_ruby.o $(BUILD)/i18n.o $(APP_DIR)/tests/tts_harness.c
 	$(CC) $(CFLAGS_ALL) $(INCLUDES) -o $@ $(APP_DIR)/tests/tts_harness.c $(BUILD)/tts.o $(BUILD)/novel_ruby.o $(BUILD)/i18n.o $(LDFLAGS)
 tts-harness: $(BUILD)/tts-harness
-.PHONY: tts-harness
+# The output that fails (tests/tts_out_harness.c), built by tests/check_tts_out.py.
+$(BUILD)/tts-out-harness: $(BUILD)/tts.o $(BUILD)/novel_ruby.o $(BUILD)/i18n.o $(APP_DIR)/tests/tts_out_harness.c
+	$(CC) $(CFLAGS_ALL) $(INCLUDES) -o $@ $(APP_DIR)/tests/tts_out_harness.c $(BUILD)/tts.o $(BUILD)/novel_ruby.o $(BUILD)/i18n.o $(LDFLAGS)
+tts-out-harness: $(BUILD)/tts-out-harness
+.PHONY: tts-harness tts-out-harness

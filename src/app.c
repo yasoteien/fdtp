@@ -120,6 +120,9 @@ void app_draw(App *a,Canvas *canvas,Cells *cells)
     next.lines_dirty=cells->lines_dirty || cells->frame!=next.frame || !cells_same_separators(cells,&next) ||
         cells->title_start!=next.title_start || cells->title_end!=next.title_end ||
         cells->date_start!=next.date_start || cells->date_end!=next.date_end || !cells_same_boxes(cells,&next);
+    /* Not drawn since the last time (a move is waiting): everything again. */
+    if(cells->move_by) cells_invalidate(&next);
+    else if(!canvas->full_dirty) cells_scrolled(cells,&next);
     cells_copy(cells,&next); a->changed=0;
 }
 int app_request_external_at(App *a,const char *const *argv,unsigned flags,const char *cwd)

@@ -239,8 +239,8 @@ def main(argv: list[str] | None = None) -> int:
     used = set()
     unwrapped = []
     translations, errors = read_translations(args.root)
-    for path in sorted(p for p in (args.root / "src").iterdir()
-                       if p.suffix in (".c", ".h")):
+    for path in sorted(p for p in (args.root / "src").rglob("*")
+                       if p.suffix in (".c", ".h", ".cpp", ".hpp")):
         try:
             strings, missing = scan(path)
             used.update(strings)

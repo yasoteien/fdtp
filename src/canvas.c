@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "canvas.h"
 #include "cells.h"
+#include "fill.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,10 +11,28 @@
 int canvas_w = 1024, canvas_h = 600, canvas_grid_x = 32;
 void canvas_clear(Canvas *c, uint32_t rgb)
 {
-    size_t n=(size_t)c->w*(size_t)c->h;
-    unsigned char *p=c->rgba;
-    for (size_t i=0;i<n;++i,p+=4) { p[0]=rgb>>16; p[1]=rgb>>8; p[2]=rgb; p[3]=255; }
+    canvas_fill(c,0,0,c->w,c->h,rgb);
     c->full_dirty=1;
+}
+void canvas_fill(Canvas *c, int x, int y, int w, int h, uint32_t rgb)
+{
+    int x1=x+w>c->w ? c->w : x+w, y1=y+h>c->h ? c->h : y+h;
+    if (x<0) x=0;
+    if (y<0) y=0;
+    if (x>=x1 || y>=y1) return;
+    const CanvasPixel v=canvas_pixel(rgb);
+    CanvasPixel *first=CANVAS_PIXELS(c,x,y);
+    for (int i=0;i<x1-x;++i) first[i]=v;
+    /* The first row is copied down: memcpy moves many pixels at a time. A
+     * large fill pauses for the display controller (fill.h). */
+    const size_t row=(size_t)(x1-x)*4;
+    const int large=row*(size_t)(y1-y)>=FILL_LARGE;
+    size_t written=row;
+    for (int j=y+1;j<y1;++j) {
+        if (large && written>=FILL_STEP) { fill_pause(); written=0; }
+        memcpy(CANVAS_PIXELS(c,x,j),first,row);
+        written+=row;
+    }
 }
 void canvas_init(Canvas *c) { c->w=canvas_w; c->h=canvas_h; canvas_clear(c,0x000055); }
 int canvas_fit(Canvas *c)

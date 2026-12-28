@@ -14,6 +14,8 @@ Pomera 用の armhf の .deb には、`fdtp-dict`（ポメラ本体に入って�
 | 装丁本モードの画像（紙・表紙・栞） | `data/book/art/` | 使用・再配布は FDTP の一部として使用・再配布する場合に限る（下の節） |
 | 読み上げの音声（Mei・タクミ。`mei_normal.htsvoice`・`takumi_normal.htsvoice`） | `data/voices/` | CC BY 3.0（下の節） |
 
+`src/vop.c`・`src/vop.h`（RK3128 のディスプレイコントローラーへの直接出力）は、同じ作者による実装で、例外として MIT ライセンスです。動画の再生機能（`src/video/`）も同じ作者による実装で、FDTP のほかのソースと同じ AGPL-3.0-or-later です。動画のデコードに FFmpeg や GStreamer は使用しておらず、それらのソースコードも含んでいません。H.264・H.265 の既定の量子化行列など、規格で定められた固定テーブルの値はそのまま使っています。`fdtp-video` は GCC の C++ ライブラリ（libstdc++。GPL-3.0、GCC Runtime Library Exception 付き）を利用します。
+
 アイコン（`data/icons/`）は `tools/gen_icon.py` が描いた物で、FDTP と同じ許諾です。
 
 ## 装丁本モードの画像（`data/book/art/`）

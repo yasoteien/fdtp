@@ -65,5 +65,6 @@ char *config_expand_macros(const char *command, const FileSelection *selection);
 /* Expands command against the filer's selection and requests
  * /bin/sh -c COMMAND in the current directory, with a terminal and a key
  * wait afterwards. Returns 0 if requested, -1 after a notice. */
-int config_run_shell(App *app, Screen *filer, const char *command);
+/* direct: without a terminal around it (`bind KEY EXEC "command"`). */
+int config_run_shell(App *app, Screen *filer, const char *command, int direct);
 #endif

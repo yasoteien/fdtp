@@ -30,6 +30,30 @@ void canvas_init(Canvas *c);
 /* canvas_init when c is not at the current size; 1 when it was. */
 int canvas_fit(Canvas *c);
 void canvas_clear(Canvas *c, uint32_t rgb);
+/* A pixel as one word (R G B 255 in memory order), for loops that store
+ * whole pixels (docs/hwaccel/FDTP.md). */
+typedef uint32_t __attribute__((__may_alias__)) CanvasPixel;
+static inline CanvasPixel canvas_pixel(uint32_t rgb)
+{
+    const unsigned char b[4] = {(unsigned char)(rgb >> 16), (unsigned char)(rgb >> 8), (unsigned char)rgb, 255};
+    CanvasPixel v;
+    __builtin_memcpy(&v, b, 4);
+    return v;
+}
+#define CANVAS_PIXELS(c, x, y) ((CanvasPixel *)(void *)CANVAS_PX(c, x, y))
+/* The rectangle in one colour, clipped to the canvas. */
+void canvas_fill(Canvas *c, int x, int y, int w, int h, uint32_t rgb);
+/* n pixels of three bytes (R G B) to dst. */
+static inline void canvas_rgb_row(CanvasPixel *dst, const unsigned char *src, int n)
+{
+    const CanvasPixel opaque = canvas_pixel(0);   /* only the fourth byte */
+    for (; n > 1; --n, ++dst, src += 3) {         /* reads one byte past its pixel: not for the last */
+        CanvasPixel v;
+        __builtin_memcpy(&v, src, 4);
+        *dst = v | opaque;
+    }
+    if (n > 0) *dst = canvas_pixel((uint32_t)src[0] << 16 | (uint32_t)src[1] << 8 | src[2]);
+}
 int canvas_write_ppm(const Canvas *c, const char *path);
 
 /* ---- the screen size (WIDE_NOTES.md) ------------------------------------ */

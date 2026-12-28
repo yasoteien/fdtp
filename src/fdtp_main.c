@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #define _POSIX_C_SOURCE 200809L
 #include "i18n.h"
+#include "launcher.h"
 #include "filer.h"
 #include "version.h"
 #include "fileops.h"
@@ -12,6 +13,7 @@
 #include "headless.h"
 #include "tts.h"
 #include "raster.h"
+#include "vopout.h"
 #include "rmp_platform.h"
 #include "rmp_screen.h"
 #include "rmp_gfx.h"
@@ -90,7 +92,7 @@ static void texture_update(const Texture *t, const Raster *r, const FDRect *rect
         /* raster emits whole rows: no GLES2 unpack-row-length extension needed. */
         if(r->w!=t->w || d->y+d->h>t->h) continue;   /* a canvas of another size: never sent */
         glTexSubImage2D(GL_TEXTURE_2D,0,0,d->y,r->w,d->h,GL_RGBA,GL_UNSIGNED_BYTE,CANVAS_ROW(r,d->y));
-        rmp_rect damage={0,d->y,d->w,d->h}; rmp_frame_damage(&damage);
+        rmp_rect damage={d->x,d->y,d->w,d->h}; rmp_frame_damage(&damage);
     }
     rmp_gfx_invalidate_state();
 }
@@ -111,6 +113,7 @@ static void texture_draw(const Texture *t, const rmp_rect *rects, int count)
         rmp_gfx_invalidate_state();
     }
 }
+static int vop_refused;   /* the display controller stopped answering: GL from then on */
 static int init_platform(rmp_platform_options *options)
 {
     /* The size in use (WIDE_NOTES.md): an X window opens at it, and coming
@@ -134,7 +137,19 @@ static int init_platform(rmp_platform_options *options)
         }
         options->output=RMP_OUTPUT_KMS;
     }
+    /* The console: straight to the display controller when it can be
+     * (vopout.h), else GL as before. */
+    if(options->output==RMP_OUTPUT_KMS && !vop_refused && vo_open(CANVAS_W,CANVAS_H)==0) return 0;
     return rmp_platform_init(options);
+}
+/* Opens the display again after an external command. */
+static int show_again(rmp_platform_options *options,Texture *texture)
+{
+    if(init_platform(options)<0) return -1;
+    if(vo_active()) return 0;
+    if(texture_create(texture)<0) return -1;
+    rmp_set_frame_interval(2); rmp_frame_set_clear_color(0x000055); rmp_frame_invalidate_all();
+    return 0;
 }
 static int executable_on_path(const char *name)
 {
@@ -161,13 +176,21 @@ static void press_any_key(void)
 }
 /* Only this platform adapter executes an App request. KMS releases GL and the
  * terminal before fork; X terminals are tracked/reaped without blocking UI. */
+/* With the fraction: an animated GIF's frames are shorter than a second. */
+static double wall_seconds(void)
+{
+    struct timespec t; clock_gettime(CLOCK_REALTIME,&t); return (double)t.tv_sec+(double)t.tv_nsec/1e9;
+}
 static int run_external(App *a,Texture *texture,Cells *cells,Canvas *canvas,
                         rmp_platform_options *options,pid_t *async_child)
 {
     ExternalRequest *r=&a->external;
-    int is_x=options->output==RMP_OUTPUT_X11, stock=r->argv[0] && !strcmp(r->argv[0],STOCK_EDITOR);
+    int is_x=options->output==RMP_OUTPUT_X11, direct=(r->flags & APP_EXTERNAL_DIRECT)!=0, stock=r->argv[0] && !strcmp(r->argv[0],STOCK_EDITOR), video=launcher_is_video(r->argv[0]);
     if(is_x && stock) {
         app_external_clear(a); app_notice(a,T("純正エディタは、デスクトップではなくコンソールの FDTP から開いてください")); return 0;
+    }
+    if(is_x && video) {
+        app_external_clear(a); app_notice(a,T("動画は、デスクトップではなくコンソールの FDTP から開いてください")); return 0;
     }
     /* A request without APP_EXTERNAL_TERMINAL (rmp-jukebox) draws on the
      * display itself: no terminal around it, under X it is started directly. */
@@ -188,9 +211,12 @@ static int run_external(App *a,Texture *texture,Cells *cells,Canvas *canvas,
     struct sigaction saved[5],ignore;
     memset(&ignore,0,sizeof(ignore)); sigemptyset(&ignore.sa_mask); ignore.sa_handler=SIG_IGN;
     if(!is_x) {
-        texture_destroy(texture); rmp_platform_shutdown();
+        texture_destroy(texture); vo_close(); rmp_platform_shutdown();
         for(int i=0;i<5;++i) sigaction(signals[i],&ignore,&saved[i]);
     }
+    /* However the program ends (killed, too), the terminal is as it was before. */
+    struct termios terminal; int has_terminal=!is_x && isatty(STDIN_FILENO) && !tcgetattr(STDIN_FILENO,&terminal);
+    double started=wall_seconds(),lasted=1;
     pid_t child=fork();
     if(child==0) {
         struct sigaction def; memset(&def,0,sizeof(def)); sigemptyset(&def.sa_mask); def.sa_handler=SIG_DFL;
@@ -209,14 +235,19 @@ static int run_external(App *a,Texture *texture,Cells *cells,Canvas *canvas,
         if(child>0) {
             pid_t waited; do { waited=waitpid(child,&status,0); } while(waited<0 && errno==EINTR);
             if(waited<0) status=-1;
+            lasted=wall_seconds()-started;
+            if(has_terminal && !fb) { if(video || direct) tcflush(STDIN_FILENO,TCIFLUSH); tcsetattr(STDIN_FILENO,TCSANOW,&terminal); }
         }
         if(child>0 && !fb && (r->flags & APP_EXTERNAL_PAUSE)) press_any_key();
         for(int i=0;i<5;++i) sigaction(signals[i],&saved[i],NULL);
-        if(init_platform(options)<0 || texture_create(texture)<0) return -1;
-        rmp_set_frame_interval(2); rmp_frame_set_clear_color(0x000055);
-        cells_invalidate(cells); canvas->full_dirty=1; rmp_frame_invalidate_all();
+        if(show_again(options,texture)<0) return -1;
+        cells_invalidate(cells); canvas->full_dirty=1; a->changed=1;
         int kept=stock && WIFEXITED(status) ? WEXITSTATUS(status) : 0; if(kept==3 || kept==4) status=0;
-        app_external_done(a,status);
+        int missing=direct && status!=-1 && WIFEXITED(status) && WEXITSTATUS(status)==127;
+        app_external_done(a,video || missing ? 0 : status);
+        if(missing) app_error(a,T("ソフトが見つかりません"));
+        else if(direct && !status && lasted<1) app_notice(a,T("ソフトはすぐに終了しました"));
+        if(video) launcher_video_ended(a,status);
         if(kept==3) app_notice(a,T("未保存の変更があります。もう一度 Alt+e で続きから書けます"));
         else if(kept==4) app_notice(a,T("前に開いたファイルが未保存です。先に Alt+e で開き、保存してください"));
     }
@@ -226,16 +257,37 @@ static int run_external(App *a,Texture *texture,Cells *cells,Canvas *canvas,
  * whenever the X window was resized or SCREENSIZE changed (the customizer).
  * Nothing happens while it stays the same (the Pomera: always 80 x 25 on
  * 1024 x 600). Outside a frame. 0, or -1 on a GL error. */
-static int fit_screen(App *a,int cols,int rows,Texture *texture,Canvas *canvas,Cells *cells)
+static int fit_screen(App *a,int cols,int rows,rmp_platform_options *options,Texture *texture,Canvas *canvas,Cells *cells)
 {
-    int ow,oh; rmp_output_size(&ow,&oh);
+    int ow,oh;
+    if(vo_active()) vo_size(&ow,&oh); else rmp_output_size(&ow,&oh);
     ScreenSize want=app_screen_choice(a,cols,rows,ow,oh);
+    if(vo_active()) {
+        if(want.canvas_w==ow && want.canvas_h==oh) {
+            if(!app_screen_differs(want) && canvas->w==CANVAS_W && canvas->h==CANVAS_H) return 0;
+            screen_apply(want); canvas_init(canvas); cells_invalidate(cells); a->changed=1;
+            return 0;
+        }
+        /* A size asked for that is not the panel's: GL scales it. */
+        vo_close();   /* opening again, at this size, takes GL */
+        if(show_again(options,texture)<0) return -1;
+    }
     if(!app_screen_differs(want) && texture->texture && texture->w==CANVAS_W && texture->h==CANVAS_H) return 0;
     screen_apply(want);
     if(rmp_set_display_size(CANVAS_W,CANVAS_H)<0) return -1;
     texture_destroy(texture);
     if(texture_create(texture)<0) return -1;
     canvas_init(canvas); cells_invalidate(cells); a->changed=1; rmp_frame_invalidate_all();
+    return 0;
+}
+/* A flip failed or never came (the driver's trouble): on with GL rather than
+ * ending with a document open. 0, or -1 when GL does not open either. */
+static int leave_vop(App *a,rmp_platform_options *options,Texture *texture,Canvas *canvas,Cells *cells)
+{
+    fprintf(stderr,"FDTP: the display controller failed; going on with GL\n");
+    vop_refused=1; vo_close();
+    if(show_again(options,texture)<0) return -1;
+    cells_invalidate(cells); canvas->full_dirty=1; a->changed=1;
     return 0;
 }
 /* ---- The X window's mouse, drag and drop and Ctrl+N (revision 1 item 15;
@@ -420,7 +472,7 @@ static void new_window(App *a,const char *directory,int cols,int rows)
         if(fork()==0) {
             exe[n]=0;
             /* The tests' and the trace's variables are this window's. */
-            unsetenv("FDTP_TEST_KEYS"); unsetenv("FDTP_SNAPSHOT_PREFIX"); unsetenv("FDTP_TRACE");
+            unsetenv("FDTP_TEST_KEYS"); unsetenv("FDTP_SNAPSHOT_PREFIX"); unsetenv("FDTP_TRACE"); unsetenv("FDTP_PERF");
             char size[32],dir[PATH_MAX+2]; char *args[8]; int k=0;
             args[k++]="fdtp"; args[k++]="--x11";
             if(cols>0 && rows>0) { snprintf(size,sizeof size,"%dx%d",cols,rows); args[k++]="--size"; args[k++]=size; }
@@ -443,6 +495,36 @@ static void take_drop(App *a)
     }
     for(size_t i=0;i<drop.count;++i) free(drop.names[i]);
     free(drop.names); free(drop.directory); free(drop.destination); memset(&drop,0,sizeof drop);
+}
+/* FDTP_PERF=FILE (docs/hwaccel/FDTP.md): one line per frame, kept in memory
+ * and written at the end: when it began and ended (CLOCK_MONOTONIC), the
+ * keys taken until then, this thread's CPU in ms for the keys and ticks
+ * since the last frame, for the drawing and for the sending, 0, and the
+ * canvas rows sent (0: nothing changed, the keep-awake). */
+typedef struct { double start,end,key,draw,send; unsigned keys,rows; } PerfFrame;
+static struct { FILE *file; PerfFrame *frame; size_t n,cap; unsigned keys; double key; } perf;
+static double cpu_ms(void)
+{
+    struct timespec t; if(!perf.file) return 0;
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID,&t); return (double)t.tv_sec*1000+(double)t.tv_nsec/1e6;
+}
+static void perf_frame(PerfFrame f)
+{
+    if(perf.n==perf.cap) {
+        size_t cap=perf.cap ? perf.cap*2 : 4096; PerfFrame *p=realloc(perf.frame,cap*sizeof *p);
+        if(!p) return;
+        perf.frame=p; perf.cap=cap;
+    }
+    f.keys=perf.keys; f.key=perf.key; perf.key=0; perf.frame[perf.n++]=f;
+}
+static void perf_close(void)
+{
+    if(!perf.file) return;
+    for(size_t i=0;i<perf.n;++i) {
+        const PerfFrame *f=&perf.frame[i];
+        fprintf(perf.file,"F %.6f %.6f %u %.3f %.3f %.3f 0 %u\n",f->start,f->end,f->keys,f->key,f->draw,f->send,f->rows);
+    }
+    fclose(perf.file); free(perf.frame); memset(&perf,0,sizeof perf);
 }
 int main(int argc,char **argv)
 {
@@ -483,7 +565,7 @@ int main(int argc,char **argv)
     mouse_app=&a; rmp_dnd_accept(dnd_over,dnd_drop,&a);   /* -1 on KMS: nothing to take */
     a.is_fullscreen=rmp_platform_is_fullscreen;
     a.set_fullscreen=rmp_platform_set_fullscreen;
-    if(fit_screen(&a,size_cols,size_rows,&texture,canvas,&cells)<0) { result=1; goto done; }
+    if(fit_screen(&a,size_cols,size_rows,&options,&texture,canvas,&cells)<0) { result=1; goto done; }
     rmp_set_frame_interval(2); rmp_frame_set_clear_color(0x000055); rmp_frame_invalidate_all();
     const char *script=getenv("FDTP_TEST_KEYS"),*prefix=getenv("FDTP_SNAPSHOT_PREFIX");
     ScriptRunner runner; headless_script_init(&runner,script ? script : "",prefix ? prefix : "fdtp-snap",rmp_now_seconds());
@@ -492,6 +574,7 @@ int main(int argc,char **argv)
      * the loop or a key's handling and drawing took long (a stall of the
      * Pomera's SD card shows as a gap), with the time of day. */
     FILE *trace=NULL; { const char *t=getenv("FDTP_TRACE"); if(t && *t) trace=fopen(t,"a"); }
+    { const char *t=getenv("FDTP_PERF"); if(t && *t) perf.file=fopen(t,"w"); }
     double loop_at=rmp_now_seconds(),key_at=0;
     /* AWAKE_MINUTES (revision 1 item 28): until that long after the last key
      * (or the start), one cell of the unchanged texture is drawn again every
@@ -499,13 +582,24 @@ int main(int argc,char **argv)
      * vblank interrupt (after a few seconds) stay awake and a key is shown
      * at once. Nothing on the screen changes. Not in an X window. */
     double awake_key=rmp_now_seconds(),awake_poke=0;
+    int busy=0;   /* the last tick worked (a search, a packing) or a text is read aloud */
     while(!a.quit && !rmp_quit_requested()) {
         double awake_wait=-1,timeout=0.1;
-        if(options.output!=RMP_OUTPUT_X11) {
+        int vop=vo_active();
+        if(options.output!=RMP_OUTPUT_X11 && !vop) {   /* without GL nothing falls asleep */
             if(app_awake_due(a.settings.awake_minutes,awake_key,awake_poke,rmp_now_seconds(),&awake_wait)) timeout=0;
             else if(awake_wait>=0 && awake_wait<timeout) timeout=awake_wait;
         }
-        if(rmp_wait(timeout)<0) { result=1; break; }
+        if(vop) {
+            /* Work done in ticks goes on at 30 a second, as the frame pacing
+             * of GL has it, also while it changes nothing on the screen. */
+            if(busy) timeout=1.0/30;
+            if(script && !runner.ended) timeout=0.02;   /* its steps are timed */
+            if(vo_wait(timeout,a.changed || canvas->full_dirty)<0) {
+                if(leave_vop(&a,&options,&texture,canvas,&cells)<0) { result=1; break; }
+                continue;
+            }
+        } else if(rmp_wait(timeout)<0) { result=1; break; }
         if(trace) {
             double now=rmp_now_seconds();
             if(now-loop_at>0.3) fprintf(trace,"%.3f gap %.0f ms\n",now,(now-loop_at)*1000);
@@ -513,11 +607,13 @@ int main(int argc,char **argv)
         }
         for(int i=0;i<32;++i) if(children[i]) {
             int status; pid_t p=waitpid(children[i],&status,WNOHANG);
-            if(p>0) { children[i]=0; app_external_done(&a,status); }
+            if(p>0) { children[i]=0; int missing=WIFEXITED(status) && WEXITSTATUS(status)==127;
+                app_external_done(&a,missing ? 0 : status); if(missing) app_error(&a,T("ソフトが見つかりません")); }
         }
         tts_reap();   /* the dictionary's warm-up after its screen has closed */
-        app_tick(&a,(double)time(NULL));
-        rmp_key_event events[32]; int count=rmp_poll_keys(events,32);
+        double c0=cpu_ms(); app_tick(&a,wall_seconds()); perf.key+=cpu_ms()-c0;
+        { Screen *s=app_top(&a); busy=a.changed || (s && tts_active(s->self)); }
+        rmp_key_event events[32]; int count=vop ? vo_poll_keys(events,32) : rmp_poll_keys(events,32);
         /* Track modifier events in order, including press/release in one poll. */
         static const int modifier_codes[]={KEY_LEFTSHIFT,KEY_RIGHTSHIFT,KEY_LEFTCTRL,KEY_RIGHTCTRL,KEY_LEFTALT,KEY_RIGHTALT};
         static const int modifier_bits[]={MOD_SHIFT,MOD_SHIFT,MOD_CTRL,MOD_CTRL,MOD_ALT,MOD_ALT};
@@ -527,14 +623,14 @@ int main(int argc,char **argv)
             mods=0; for(int j=0;j<6;++j) if(held[j]) mods|=modifier_bits[j];
             app_modifiers(&a,mods);   /* the filer's Shift band (revision 1 §2) */
             if(trace) { fprintf(trace,"%.3f key %d %d mods %d\n",rmp_now_seconds(),events[i].code,events[i].value,mods); if(events[i].value) key_at=rmp_now_seconds(); }
-            if(events[i].value) { awake_key=rmp_now_seconds(); a.last_key=(double)time(NULL); }
+            if(events[i].value) { ++perf.keys; awake_key=rmp_now_seconds(); a.last_key=(double)time(NULL); }
             Key key; if(!events[i].value || !keys_evdev(events[i].code,mods,&key)) continue;
             if(options.output==RMP_OUTPUT_X11 && key.key==KCHAR && key.ch=='n' && key.mods==MOD_CTRL) {
                 /* Ctrl+N in the filer (item 15); elsewhere, and on KMS, Ctrl+n is what it was. */
                 Screen *s=filer_screen(); char *here=s && app_top(&a)==s ? filer_drop_directory(s,&a,-1,-1) : NULL;
                 if(here) { new_window(&a,here,size_cols,size_rows); free(here); continue; }
             }
-            app_key(&a,&key);
+            c0=cpu_ms(); app_key(&a,&key); perf.key+=cpu_ms()-c0;
             if(a.external.pending || a.quit) break;
         }
         if(!a.external.pending && !a.quit) { pointer_events(&a); take_drop(&a); }
@@ -552,13 +648,15 @@ int main(int argc,char **argv)
             awake_key=rmp_now_seconds(); a.last_key=(double)time(NULL);   /* back from the command: as a key */
         }
         if(a.quit || rmp_quit_requested()) break;
-        if(options.output!=RMP_OUTPUT_X11 && app_awake_due(a.settings.awake_minutes,awake_key,awake_poke,rmp_now_seconds(),NULL)) {
+        vop=vo_active();
+        if(options.output!=RMP_OUTPUT_X11 && !vop && app_awake_due(a.settings.awake_minutes,awake_key,awake_poke,rmp_now_seconds(),NULL)) {
             rmp_rect cell={0,0,12,24}; rmp_frame_damage(&cell); awake_poke=rmp_now_seconds();
         }
-        if(!rmp_frame_ready()) continue;
+        if(vop ? !vo_ready() : !rmp_frame_ready()) continue;
         /* rmp_frame_ready has read the X window's new size, if any. */
-        if(fit_screen(&a,size_cols,size_rows,&texture,canvas,&cells)<0) { result=1; break; }
-        int changed=a.changed; Screen *top=app_top(&a);
+        if(fit_screen(&a,size_cols,size_rows,&options,&texture,canvas,&cells)<0) { result=1; break; }
+        PerfFrame pf={0}; if(perf.file) pf.start=rmp_now_seconds();
+        c0=cpu_ms(); int changed=a.changed; Screen *top=app_top(&a);
         if(changed) app_draw(&a,canvas,&cells);
         FDRect damage[FD_ROWS_MAX]; int dirty=0;
         if(top && top->pixel) {
@@ -570,6 +668,20 @@ int main(int argc,char **argv)
             dirty=raster_update(canvas,&cells,damage);
             if(whole) { damage[0]=(FDRect){0,0,CANVAS_W,CANVAS_H}; dirty=1; }
         }
+        for(int i=0;i<dirty;++i) pf.rows+=(unsigned)damage[i].h;
+        double c1=cpu_ms();
+        if(vo_active()) {
+            if(dirty && vo_show(canvas,damage,dirty)<0) {
+                if(leave_vop(&a,&options,&texture,canvas,&cells)<0) { result=1; break; }
+                continue;
+            }
+            if(perf.file && dirty) { pf.end=rmp_now_seconds(); pf.draw=c1-c0; pf.send=cpu_ms()-c1; perf_frame(pf); }
+            if(trace && key_at && dirty) {
+                fprintf(trace,"%.3f shown %.0f ms after the key\n",rmp_now_seconds(),(rmp_now_seconds()-key_at)*1000);
+                fflush(trace); key_at=0;
+            }
+            continue;
+        }
         double t0=trace ? rmp_now_seconds() : 0;
         texture_update(&texture,canvas,damage,dirty);
         double t1=trace ? rmp_now_seconds() : 0;
@@ -579,6 +691,7 @@ int main(int argc,char **argv)
         if(count) texture_draw(&texture,repaint,count);
         double t3=trace ? rmp_now_seconds() : 0;
         if(rmp_frame_end()<0) { result=1; break; }
+        if(perf.file && count) { pf.end=rmp_now_seconds(); pf.draw=c1-c0; pf.send=cpu_ms()-c1; perf_frame(pf); }
         if(trace && key_at) {
             double t4=rmp_now_seconds();
             fprintf(trace,"%.3f drawn %.0f ms after the key (upload %.0f, begin %.0f, draw %.0f, end %.0f)\n",
@@ -587,6 +700,7 @@ int main(int argc,char **argv)
         }
     }
     if(trace) fclose(trace);
+    perf_close();
 done:
-    texture_destroy(&texture); rmp_platform_shutdown(); free(canvas); app_destroy(&a); return result;
+    texture_destroy(&texture); vo_close(); rmp_platform_shutdown(); free(canvas); app_destroy(&a); return result;
 }

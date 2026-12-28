@@ -14,6 +14,8 @@ Description: file manager in the style of FD 3.13, for the Pomera DM250
  X11 window. It has viewers for text, hex, PDF, docx, xlsx, csv, pptx and
  images, a PDF menu, tar, zip and LHa archives, and a novel editor for
  Japanese manuscripts with reading aloud (Open JTalk) for proofreading.
+ On the DM250 it also plays H.264 and H.265 video files (no sound), with a
+ kernel that supports the video hardware.
  .
  fdtp-pomera-setup makes the optional settings for the King Jim Pomera
  DM250 with pomera-kernel (Wi-Fi power saving, internal memory mounting,

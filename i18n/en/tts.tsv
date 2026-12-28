@@ -4,10 +4,10 @@ Bluetooth の出力先が見つかりません	No Bluetooth audio output found
 USB オーディオの出力先が見つかりません	No USB audio output found
 aplay がありません（alsa-utils を入れてください）	aplay not found (install alsa-utils)
 pw-play がありません（pipewire-bin を入れてください）	pw-play not found (install pipewire-bin)
+もう一度鳴らしています（%s・%s）  何かキーで止める	Playing again (%s, %s)  Any key: Stop
 タクミ	Takumi
 読み上げの一時ファイルの置き場を作れません	Cannot make the folder for reading aloud
 読み上げの一時ファイルを書けません	Cannot write the file for reading aloud
-読み上げの再生に失敗しました	Playback for reading aloud failed
 読み上げの再生の命令がありません	The player for reading aloud not found
 読み上げの再生を始められません	Cannot start playback for reading aloud
 読み上げの合成に失敗しました	Speech synthesis failed
@@ -15,3 +15,6 @@ pw-play がありません（pipewire-bin を入れてください）	pw-play no
 読み上げは使えません（open_jtalk・辞書・声のどれかがありません）	Reading aloud is not available (open_jtalk, its dictionary or the voice is missing)
 読み上げる文がありません	Nothing to read aloud
 読み上げ中（%s・%s）  何かキーで止める	Reading aloud (%s, %s)  Any key: Stop
+音が出ません。つなぎ直しています（%s・%s）  何かキーで止める	No sound, reconnecting (%s, %s)  Any key: Stop
+音の出力先が見つかりません	No audio output found
+音の出力先を待っています（%s・%s）  何かキーで止める	Waiting for an audio output (%s, %s)  Any key: Stop

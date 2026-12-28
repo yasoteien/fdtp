@@ -23,29 +23,56 @@ static int sample(const Sampler *s, int tx, int ty)
     default: return bit(s, tx, ty);
     }
 }
-static void put(Canvas *c, int x, int y, uint32_t rgb, int n, int total)
+/* Area-averaged scaling by num/den with k*k samples per output pixel. The
+ * counts (0 .. k*k) of the glyphs drawn lately are kept: working them out
+ * takes most of a redraw of the text (docs/hwaccel/FDTP.md). */
+#define COVER_SLOTS 1024
+#define COVER_MAX 24
+typedef struct { const uint16_t *rows; int form, num, den, k, w, h; unsigned char n[COVER_MAX * COVER_MAX]; } Cover;
+static const Cover *cover(const Sampler *s, int num, int den, int k)
 {
-    if (x < 0 || y < 0 || x >= CANVAS_W || y >= CANVAS_H || !n) return;
-    unsigned char *p = CANVAS_PX(c, x, y);
-    for (int i = 0; i < 3; ++i) {
-        int f = (int)((rgb >> (16 - 8 * i)) & 255);
-        p[i] = (unsigned char)((f * n + p[i] * (total - n)) / total);
-    }
-    p[3] = 255;
-}
-/* Area-averaged scaling by num/den with k*k samples per output pixel. */
-static void render(Canvas *c, int x, int y, const Sampler *s, int num, int den, int k, uint32_t rgb)
-{
+    static Cover slot[COVER_SLOTS];
+    size_t h = ((size_t)((uintptr_t)s->rows / sizeof(Font24Glyph)) * 4 + (size_t)s->form) % COVER_SLOTS;
+    Cover *c = &slot[h];
+    if (c->rows == s->rows && c->form == s->form && c->num == num && c->den == den && c->k == k) return c;
     int tw = s->form == NG_ROTATE ? s->h : s->w, th = s->form == NG_ROTATE ? s->w : s->h;
-    int ow = tw * num / den, oh = th * num / den;
-    for (int oy = 0; oy < oh; ++oy)
-        for (int ox = 0; ox < ow; ++ox) {
+    c->rows = s->rows; c->form = s->form; c->num = num; c->den = den; c->k = k;
+    c->w = tw * num / den; c->h = th * num / den;
+    if (c->w > COVER_MAX) c->w = COVER_MAX;   /* the sizes asked for reach 24 x 24 */
+    if (c->h > COVER_MAX) c->h = COVER_MAX;
+    unsigned char *out = c->n;
+    for (int oy = 0; oy < c->h; ++oy)
+        for (int ox = 0; ox < c->w; ++ox) {
             int n = 0;
             for (int j = 0; j < k; ++j)
                 for (int i = 0; i < k; ++i)
                     n += sample(s, ((ox * k + i) * den) / (num * k), ((oy * k + j) * den) / (num * k));
-            put(c, x + ox, y + oy, rgb, n, k * k);
+            *out++ = (unsigned char)n;
         }
+    return c;
+}
+static void render(Canvas *c, int x, int y, const Sampler *s, int num, int den, int k, uint32_t rgb)
+{
+    const Cover *v = cover(s, num, den, k);
+    const int total = k * k, r = (int)(rgb >> 16 & 255), g = (int)(rgb >> 8 & 255), b = (int)(rgb & 255);
+    const CanvasPixel full = canvas_pixel(rgb);
+    int x0 = x < 0 ? -x : 0, x1 = x + v->w > CANVAS_W ? CANVAS_W - x : v->w;
+    int y0 = y < 0 ? -y : 0, y1 = y + v->h > CANVAS_H ? CANVAS_H - y : v->h;
+    if (x0 >= x1) return;
+    for (int oy = y0; oy < y1; ++oy) {
+        const unsigned char *n = v->n + oy * v->w + x0;
+        CanvasPixel *d = CANVAS_PIXELS(c, x + x0, y + oy);
+        for (int ox = 0; ox < x1 - x0; ++ox) {
+            int m = n[ox];
+            if (!m) continue;
+            if (m == total) { d[ox] = full; continue; }
+            unsigned char *p = (unsigned char *)&d[ox];
+            p[0] = (unsigned char)((r * m + p[0] * (total - m)) / total);
+            p[1] = (unsigned char)((g * m + p[1] * (total - m)) / total);
+            p[2] = (unsigned char)((b * m + p[2] * (total - m)) / total);
+            p[3] = 255;
+        }
+    }
 }
 int ng_vertical_form(uint32_t c)
 {
@@ -100,14 +127,7 @@ void ng_dot(Canvas *c, int x, int y, uint32_t rgb)
     Sampler s = {rows, 12, 12, NG_UPRIGHT, 0};
     render(c, x, y, &s, 1, 1, 1, rgb);
 }
-void ng_fill(Canvas *c, int x, int y, int w, int h, uint32_t rgb)
-{
-    for (int yy = y < 0 ? 0 : y; yy < y + h && yy < CANVAS_H; ++yy)
-        for (int xx = x < 0 ? 0 : x; xx < x + w && xx < CANVAS_W; ++xx) {
-            unsigned char *p = CANVAS_PX(c, xx, yy);
-            p[0] = (unsigned char)(rgb >> 16); p[1] = (unsigned char)(rgb >> 8); p[2] = (unsigned char)rgb; p[3] = 255;
-        }
-}
+void ng_fill(Canvas *c, int x, int y, int w, int h, uint32_t rgb) { canvas_fill(c, x, y, w, h, rgb); }
 int ng_text(Canvas *c, int x, int y, const char *s, uint32_t fg, int max_width)
 {
     int used = 0;

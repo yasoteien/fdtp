@@ -660,7 +660,7 @@ static int filer_key(Screen *s,App *a,const Key *k)
     const CommandBinding *b=commands_find(&a->commands,k);
     const char *shell=commands_shell(&a->commands,b);
     DirEntry *e=cursor_entry(current(f));
-    if(shell) config_run_shell(a,s,shell);
+    if(shell) config_run_shell(a,s,shell,commands_shell_direct(&a->commands,b));
     else if(b) filer_command(s,a,b->dir_id && e && e->is_dir ? b->dir_id : b->id);
     else if(k->key==KCHAR && !(k->mods & (MOD_CTRL | MOD_ALT)) && k->ch>='A' && k->ch<='Z') { jump(current(f),(char)k->ch); a->changed=1; }
     return 0;

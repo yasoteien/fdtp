@@ -204,7 +204,7 @@ static void item_help(Editor *e, App *a, char *out, size_t size)
         if (fixed_key(&k->key) && !b) snprintf(out, size, "%s", T("左の Ctrl+c は FDTP の即時終了で、変えられません"));
         else if (d) snprintf(out, size, T("組み込み: bind %s %s（RET で上書き）"), name, d->id);
         else if (b) snprintf(out, size, T("~/.fdtprc: bind %s …（RET で直す。空で消すと組み込みか空きに戻る）"), name);
-        else snprintf(out, size, T("空き。~/.fdtprc では bind %s 命令 か bind %s \"コマンド\""), name, name);
+        else snprintf(out, size, T("空き。~/.fdtprc では bind %s 命令 か bind %s [EXEC] \"コマンド\""), name, name);
     } else snprintf(out, size, T("内部の表示名（textview pdfview …）か \"コマンド %s\""), "%C");
 }
 static int name_width(Editor *e, App *a)

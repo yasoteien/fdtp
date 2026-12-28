@@ -70,11 +70,12 @@ install uninstall:
 	@echo "make $@: for Linux (macOS builds fdtp-preview only)" >&2; exit 1
 else
 .SECONDEXPANSION:
-install: $(INSTALL_EXE) $$(LOCALSEND_EXE) $$(DICT_EXE)
+install: $(INSTALL_EXE) $$(LOCALSEND_EXE) $$(DICT_EXE) $$(VIDEO_EXE)
 	@case "$(FDTP_LANGUAGE)" in ''|auto|ja|en) ;; *) echo "FDTP_LANGUAGE must be auto, ja or en" >&2; exit 1 ;; esac
 	install -d "$(DESTDIR)$(BINDIR)" "$(DESTDIR)$(APPSDIR)" "$(DESTDIR)$(DOCDIR)"
 	install -m 755 "$(INSTALL_EXE)" "$(DESTDIR)$(BINDIR)/fdtp"
 	$(if $(LOCALSEND_EXE),install -m 755 "$(LOCALSEND_EXE)" "$(DESTDIR)$(BINDIR)/fdtp-localsend")
+	$(if $(VIDEO_EXE),install -m 755 "$(VIDEO_EXE)" "$(DESTDIR)$(BINDIR)/fdtp-video")
 	$(if $(DICT_EXE),install -m 755 "$(DICT_EXE)" "$(DESTDIR)$(BINDIR)/fdtp-dict")
 	sed 's|^Exec=.*|Exec=$(BINDIR)/fdtp|' "$(ICONS_DIR)/fdtp.desktop" > "$(DESTDIR)$(APPSDIR)/fdtp.desktop"
 	chmod 644 "$(DESTDIR)$(APPSDIR)/fdtp.desktop"
@@ -111,7 +112,7 @@ install: $(INSTALL_EXE) $$(LOCALSEND_EXE) $$(DICT_EXE)
 	@echo "installed: $(BINDIR)/fdtp$(if $(DESTDIR), (under $(DESTDIR)))"
 
 uninstall:
-	rm -f "$(DESTDIR)$(BINDIR)/fdtp" "$(DESTDIR)$(BINDIR)/fdtp-localsend" "$(DESTDIR)$(BINDIR)/fdtp-dict" "$(DESTDIR)$(APPSDIR)/fdtp.desktop"
+	rm -f "$(DESTDIR)$(BINDIR)/fdtp" "$(DESTDIR)$(BINDIR)/fdtp-localsend" "$(DESTDIR)$(BINDIR)/fdtp-dict" "$(DESTDIR)$(BINDIR)/fdtp-video" "$(DESTDIR)$(APPSDIR)/fdtp.desktop"
 	for s in $(ICON_SIZES); do rm -f "$(DESTDIR)$(ICONDIR)/$${s}x$${s}/apps/fdtp.png"; done
 	rm -rf "$(DESTDIR)$(PREFIX)/share/doc/fdtp"
 	rm -rf "$(DESTDIR)$(BOOKARTDIR)" "$(DESTDIR)$(VOICESDIR)"

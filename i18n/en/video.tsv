@@ -1,0 +1,18 @@
+%s  %d x %d  %.2f fps  回転 %d 度  VPU でデコード	%s  %d x %d  %.2f fps  turned %d degrees  decoded by the VPU
+%s / %s  %s  Space 停止/再生  ←→ 5秒  ↑↓ 1分  Esc 終了	%s / %s  %s  Space: Pause/Play  ←→ 5 s  ↑↓ 1 min  Esc: Close
+停止	Paused
+再生	Playing
+動画データが壊れています	The video data is damaged
+音は出ません	No sound
+動画	Video
+動画を開くプログラム（fdtp-video）がありません	The video player (fdtp-video) is missing
+このカーネルでは動画を開けません\n（動画再生に対応した pomera-kernel が必要です）	This kernel cannot play videos\n(a pomera-kernel with video support is needed)
+この形式の動画は開けません\n（H.264・H.265、8bit、1920×1080 まで。HDR は不可）	This kind of video cannot be played\n(H.264 or H.265, 8 bit, up to 1920x1080, no HDR)
+フラグメント MP4（fMP4）は開けません	Fragmented MP4 files cannot be played
+動画ファイルが壊れているか、\n対応形式（MP4・MOV・M4V）ではありません	The video is damaged, or not an MP4, MOV or M4V file
+ファイルが大きすぎて開けません	The file is too large to open
+動画に使うメモリが足りません	Not enough memory for the video
+画面を使えないため、動画を開けません	The screen is not free, so the video cannot be shown
+動画の再生が途中で止まりました	The video stopped while playing
+動画は、デスクトップではなくコンソールの FDTP から開いてください	Open videos from FDTP on the console, not on the desktop
+映像が含まれていないファイルです	The file has no video, only sound

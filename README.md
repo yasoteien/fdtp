@@ -40,6 +40,7 @@ FDTP は、キングジムのポメラ DM250 に Debian 13 を入れた環境で
 - docx は段落を直せます。xlsx と csv はセルを直せて、よく使う関数は計算し直します。Ctrl+z で取り消し、Ctrl+y でやり直しです（既定で 100 段）。
 - pptx: スライドの文字を直せます。F5 でスライドを画面いっぱいに出します（Esc で戻ります）。
 - 画像: JPEG・PNG・GIF・BMP・WebP・HEIC（iPhone の写真。libheif があれば）と、PC-98 の MAG・Pi。
+- 動画（1.23 から、ポメラ DM250 のみ）: MP4・MOV・M4V（H.264・H.265、最大 1920×1080）を再生できます。映像のみで、音声は出ません。pomera-kernel 2026.12.29 以降が必要です。なお、大きなファイルを SD カードに書き込んでいる間は、映像が数秒止まることがあります（既知の問題）。DM250 の動画デコーダーを自作ソフトで使う方法は [docs/video-hardware.md](docs/video-hardware.md) にまとめました。
 
 **小説用エディタ**（`e` か F9）
 - 日本語の原稿を書くためのエディタです。なろう・カクヨムのルビ記法（`｜漢字《かんじ》`、`《《傍点》》`）を、画面の上でルビと傍点にして見せます。縦書きでも横書きでも書けます。
@@ -157,6 +158,7 @@ C11 のコンパイラ（gcc か clang）、GNU make、Python 3（表の生成�
 | docx・xlsx・zip | zlib1g-dev libexpat1-dev |
 | 装丁本モード（文字の組版・テキストシェイピング） | libfreetype-dev libharfbuzz-dev |
 | 日本語入力（任意） | libuim-dev |
+| 動画（任意。C++17 対応のコンパイラ） | g++ |
 | LocalSend（任意） | libssl-dev |
 
 HEIC を開く `libheif1`・`libheif-plugin-libde265` は、組み立てには要りません（開く時に読み込みます）。
@@ -209,6 +211,7 @@ FDTP はランチャーとしても使えます。rmp-jukebox（Retro MIDI Playe
 
 - `.mid`・`.rcp`・`.r36`・`.g36` のファイルで Enter か `v` を押すと、rmp-jukebox が起動します。Ctrl+p か Alt+r なら、どのファイルでも rmp-jukebox で開きます。
 - `~/.fdtprc` の `launch` の行で、拡張子とコマンドを結び付けられます。例: `launch .ext "command %C"`（`%C` がファイルです）。
+- 1.23 から、好きなキーにソフトを割り当てられます。`~/.fdtprc` に `bind @t EXEC "x68"` のように書くと、ファイル一覧で Alt+t（`@t`）を押した時にそのソフトが起動し、終わると一覧に戻ります。`EXEC` は、画面に直接描画するソフト（ゲーム、エミュレーター、メディアプレーヤーなど）のための指定です。`df -h` のように結果を文字で出力するコマンドは、`EXEC` を付けずに `bind @d "df -h"` と書きます。
 
 ![FDTP から起動した rmp-jukebox](docs/images/rmp-jukebox.jpg)
 

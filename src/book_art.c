@@ -170,7 +170,11 @@ void book_blit(Canvas *c, const BookImage *im, int x, int y)
     for (int j = r.y; j < r.y + r.h; ++j) {
         const unsigned char *s = im->rgba + ((size_t)(j - y) * im->w + (r.x - x)) * 4;
         unsigned char *d = CANVAS_PX(c, r.x, j);
-        for (int i = 0; i < r.w; ++i, s += 4, d += 4) over(d, s[0], s[1], s[2], s[3]);
+        for (int i = 0; i < r.w; ++i, s += 4, d += 4) {
+            /* Paper and leather are opaque: a whole pixel at once. */
+            if (s[3] == 255) memcpy(d, s, 4);
+            else over(d, s[0], s[1], s[2], s[3]);
+        }
     }
 }
 
@@ -215,7 +219,7 @@ void book_blit_scaled(Canvas *c, const BookImage *im, FDRect dst)
 void book_fill(Canvas *c, FDRect r, uint32_t rgb, int alpha)
 {
     if (alpha <= 0 || !clip(c, &r)) return;
-    if (alpha > 255) alpha = 255;
+    if (alpha >= 255) { canvas_fill(c, r.x, r.y, r.w, r.h, rgb); return; }
     int cr = (int)(rgb >> 16 & 255), cg = (int)(rgb >> 8 & 255), cb = (int)(rgb & 255);
     for (int j = r.y; j < r.y + r.h; ++j) {
         unsigned char *d = CANVAS_PX(c, r.x, j);
@@ -228,11 +232,18 @@ void book_gutter(Canvas *c, int x, int y, int h)
 {
     /* Shadow colour R0.25 G0.15 B0.08, at most 32 %, quadratic towards the
      * fold; the line on the fold R0.2 G0.1 B0.05 at 55 %. */
+    int alpha[GUTTER_W];
     for (int d = 0; d < GUTTER_W; ++d) {
         double t = (double)(GUTTER_W - d) / GUTTER_W;
-        int a = (int)lround(0.32 * t * t * 255.0);
-        book_fill(c, (FDRect){x - 1 - d, y, 1, h}, 0x402614, a);   /* left of the fold */
-        book_fill(c, (FDRect){x + d, y, 1, h}, 0x402614, a);       /* right of it */
+        alpha[d] = (int)lround(0.32 * t * t * 255.0);
+    }
+    /* Row by row: a column at a time touches another page of memory at every pixel. */
+    FDRect r = {x - GUTTER_W, y, 2 * GUTTER_W, h};
+    if (!clip(c, &r)) return;
+    for (int j = r.y; j < r.y + r.h; ++j) {
+        unsigned char *p = CANVAS_PX(c, r.x, j);
+        for (int i = r.x; i < r.x + r.w; ++i, p += 4)
+            over(p, 0x40, 0x26, 0x14, alpha[i < x ? x - 1 - i : i - x]);   /* left of the fold : right of it */
     }
     book_fill(c, (FDRect){x - 1, y, 2, h}, 0x331a0d, (int)lround(0.55 * 255.0));
 }

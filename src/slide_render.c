@@ -10,6 +10,7 @@
  * Layouts and masters are read for the slide being drawn only, and are
  * consulted for placeholders without a position, their text defaults and
  * the background. */
+#include "fill.h"
 #include "slide_model.h"
 #include "i18n.h"
 #include "zipfile.h"
@@ -252,8 +253,14 @@ static void fill_rect(R *r, double x0, double y0, double x1, double y1, uint32_t
 {
     int ax = clampi(floor(x0 + .5), 0, r->w), bx = clampi(floor(x1 + .5), 0, r->w);
     int ay = clampi(floor(y0 + .5), 0, r->h), by = clampi(floor(y1 + .5), 0, r->h);
-    for (int y = ay; y < by; ++y)
+    /* The background is the whole slide: with pauses, as fill.h says. */
+    const size_t row = bx > ax ? (size_t)(bx - ax) * 3 : 0;
+    const int large = by > ay && row * (size_t)(by - ay) >= FILL_LARGE;
+    size_t written = 0;
+    for (int y = ay; y < by; ++y) {
         for (int x = ax; x < bx; ++x) put(r, x, y, c);
+        if (large && (written += row) >= FILL_STEP) { fill_pause(); written = 0; }
+    }
 }
 /* An outline of thickness t inside the box (at least one pixel). */
 static void frame_rect(R *r, double x0, double y0, double x1, double y1, int t, uint32_t c)
@@ -884,7 +891,7 @@ int slide_render(SlideDeck *d, int index, unsigned char *rgb, int w, int h, char
 {
     if (err && errlen) err[0] = 0;
     if (warn && warnlen) warn[0] = 0;
-    memset(rgb, 255, (size_t)w * h * 3);
+    fill_bytes(rgb, 255, (size_t)w * h * 3);
     d->nboxes = 0;
     if (index < 0 || index >= d->count) { say(err, errlen, T("スライドがありません"), NULL); return -1; }
     R r;

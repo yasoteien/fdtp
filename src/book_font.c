@@ -213,6 +213,7 @@ static void blend(Canvas *cv, const Cached *g, int ox, int oy, uint32_t rgb)
 {
     int cr = (int)(rgb >> 16 & 255), cg = (int)(rgb >> 8 & 255), cb = (int)(rgb & 255);
     int x0 = ox + g->left, y0 = oy - g->top;
+    const CanvasPixel full = canvas_pixel(rgb);
     for (int y = 0; y < g->h; ++y) {
         int yy = y0 + y;
         if (yy < 0 || yy >= cv->h) continue;
@@ -221,6 +222,7 @@ static void blend(Canvas *cv, const Cached *g, int ox, int oy, uint32_t rgb)
             int xx = x0 + x, k = a[x];
             if (!k || xx < 0 || xx >= cv->w) continue;
             unsigned char *d = CANVAS_PX(cv, xx, yy);
+            if (k == 255) { *(CanvasPixel *)(void *)d = full; continue; }
             int m = 255 - k;
             d[0] = (unsigned char)((cr * k + d[0] * m + 127) / 255);
             d[1] = (unsigned char)((cg * k + d[1] * m + 127) / 255);

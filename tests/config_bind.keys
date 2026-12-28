@@ -7,5 +7,6 @@ o SNAP # second_command_file
 TAB d TAB SNAP # marked
 M-a SNAP # alt_a_shell
 M-b SNAP # alt_b_empty
+M-t SNAP # alt_t_exec
 z RIGHT HOME DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN DOWN SNAP # customizer_alt_a
 ESC n SNAP # left_unwritten

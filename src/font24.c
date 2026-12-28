@@ -26,7 +26,7 @@ int font24_width(uint32_t code)
              (code >= 0x20000 && code <= 0x3fffd))) ? 2 : 1;
 }
 
-static const Font24Glyph *find_glyph(uint32_t code)
+static const Font24Glyph *search_glyph(uint32_t code)
 {
     size_t lo = 0, hi = sizeof(font24_glyphs) / sizeof(font24_glyphs[0]);
     while (lo < hi) {
@@ -36,6 +36,19 @@ static const Font24Glyph *find_glyph(uint32_t code)
         else return &font24_glyphs[mid];
     }
     return NULL;
+}
+
+/* The answers for the characters asked for lately (a screen asks for the same
+ * few hundred several times over: width, placing, drawing). */
+static const Font24Glyph *find_glyph(uint32_t code)
+{
+    static struct { uint32_t code; int known; const Font24Glyph *glyph; } slot[1024];
+    const size_t i = (code ^ code >> 10) % 1024;
+    if (!slot[i].known || slot[i].code != code) {
+        slot[i].glyph = search_glyph(code);
+        slot[i].code = code; slot[i].known = 1;
+    }
+    return slot[i].glyph;
 }
 
 uint32_t font24_compose(uint32_t base, uint32_t mark)

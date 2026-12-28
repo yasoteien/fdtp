@@ -100,12 +100,15 @@ $(BUILD)/%.o: $(APP_DIR)/src/%.c
 $(BUILD)/fdtp_main.o: $(APP_DIR)/src/fdtp_main.c
 	@mkdir -p $(@D) $(BUILD)/tmp
 	$(CC) $(CFLAGS_ALL) $(INCLUDES) $(PLATFORM_CFLAGS) -c $< -o $@
+$(BUILD)/vopout.o $(BUILD)/vop.o: $(BUILD)/%.o: $(APP_DIR)/src/%.c
+	@mkdir -p $(@D) $(BUILD)/tmp
+	$(CC) $(CFLAGS_ALL) $(INCLUDES) $(PLATFORM_CFLAGS) -c $< -o $@
 $(BUILD)/platform/%.o: $(PLATFORM_DIR)/%.c
 	@mkdir -p $(@D) $(BUILD)/tmp
 	$(CC) $(CFLAGS_ALL) $(PLATFORM_CFLAGS) -c $< -o $@
 $(BUILD)/fdtp-preview: $(COMMON_OBJS) $(BUILD)/preview_main.o
 	$(CC) -o $@ $^ $(MODULE_LIBS) $(LDFLAGS)
-$(BUILD)/fdtp: $(COMMON_OBJS) $(BUILD)/fdtp_main.o $(PLATFORM_OBJS)
+$(BUILD)/fdtp: $(COMMON_OBJS) $(BUILD)/fdtp_main.o $(BUILD)/vopout.o $(BUILD)/vop.o $(PLATFORM_OBJS)
 	$(CC) -o $@ $^ $(PLATFORM_LIBS) $(SYSROOT_LIBS) $(MODULE_LIBS) $(LDFLAGS)
 preview: $(BUILD)/fdtp-preview
 	$(BUILD)/fdtp-preview "$(DIR)" "$(OUT_ABS)" $(COLUMNS)
@@ -122,6 +125,8 @@ check: i18n-check $(CHECK_EXE)
 	python3 -B $(APP_DIR)/tests/check_mouse.py --build $(BUILD)
 	python3 -B $(APP_DIR)/tests/check_watch.py --build $(BUILD)
 	python3 -B $(APP_DIR)/tests/check_tts.py --build $(BUILD)
+	python3 -B $(APP_DIR)/tests/check_tts_out.py --build $(BUILD)
+	python3 -B $(APP_DIR)/tests/check_video.py --build $(BUILD)
 	$(if $(LOCALSEND_EXE),python3 -B $(APP_DIR)/tests/check_localsend_browser_e2e.py --build $(BUILD))
 # T1's refactor check against stage 0 (844bd79). The screen has changed on
 # purpose since (gap before sizes, ".." not hidden), so it is run by hand only.
@@ -137,4 +142,4 @@ test: check
 	python3 -B $(APP_DIR)/tests/check_mount_dict.py
 	python3 -B $(APP_DIR)/tests/check_atok_mozc.py
 .PHONY: all preview check clean test
--include $(COMMON_OBJS:.o=.d) $(BUILD)/preview_main.d $(BUILD)/fdtp_main.d $(PLATFORM_OBJS:.o=.d)
+-include $(COMMON_OBJS:.o=.d) $(BUILD)/preview_main.d $(BUILD)/fdtp_main.d $(BUILD)/vopout.d $(BUILD)/vop.d $(PLATFORM_OBJS:.o=.d)
