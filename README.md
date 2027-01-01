@@ -187,7 +187,7 @@ FDTP の apt リポジトリを設定してある環境（ポメラ DM250 の SD
 sudo apt update && sudo apt upgrade
 ```
 
-ポメラ DM250 用の apt リポジトリは、2027 年 1 月から 2 つの鍵（Ed25519 と RSA 4096）で署名しています。2028 年からは、RSA 4096 の鍵だけで署名する予定です。**2027 年のうちに、一度は上のコマンドで更新してください。** 新しい鍵は、パッケージ `pomera-archive-keyring` で自動的にインストールされます。詳しくは [pomera-kernel の README](https://github.com/yasoteien/pomera-kernel#readme) の「apt リポジトリの署名の鍵」を参照してください。
+ポメラ DM250 用の apt リポジトリでは、2027 年 1 月 1 日に、署名鍵の Ed25519 から RSA 4096 への移行を開始しました。2027 年中は両方の鍵で署名し、Ed25519 の鍵による署名は 2027 年 12 月 31 日で終了する予定です。**2027 年のうちに、一度は上のコマンドで更新してください。** 新しい公開鍵は、パッケージ `pomera-archive-keyring` として自動的にインストールされます。詳しくは [pomera-kernel の README](https://github.com/yasoteien/pomera-kernel#readme) の「apt リポジトリの署名の鍵」を参照してください。
 
 .deb で入れた時は、新しい .deb を `sudo apt install ./fdtp_<新しい版>-1_armhf.deb` で入れます。ソースから入れた時は、新しいソースを取得して `./configure`、`make -j4`、`sudo make install` を流します。
 

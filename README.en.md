@@ -187,7 +187,7 @@ Where the FDTP apt repository is set up (as on the SD image for the Pomera DM250
 sudo apt update && sudo apt upgrade
 ```
 
-Since January 2027 the apt repository for the Pomera DM250 is signed with two keys (Ed25519 and RSA 4096). From 2028 it is planned to be signed with the RSA 4096 key only. **Please update with the command above at least once during 2027**: it also installs the new key, in the package `pomera-archive-keyring`. See "Signing keys of the apt repositories" in the [pomera-kernel README](https://github.com/yasoteien/pomera-kernel/blob/main/README.en.md).
+On January 1, 2027 the signing key of the apt repository for the Pomera DM250 changed from Ed25519 to RSA 4096. Signing with the old Ed25519 key is planned to end on December 31, 2027. **Please update with the command above at least once during 2027**: it also installs the new public key, in the package `pomera-archive-keyring`. See "Signing keys of the apt repositories" in the [pomera-kernel README](https://github.com/yasoteien/pomera-kernel/blob/main/README.en.md).
 
 If you installed a .deb, install the new one with `sudo apt install ./fdtp_<new-version>-1_armhf.deb`. If you installed from source, get the new source and run `./configure`, `make -j4` and `sudo make install`.
 

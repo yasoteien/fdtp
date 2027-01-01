@@ -28,7 +28,7 @@ KEY=$ROOT/usr/share/keyrings/pomera-kernel.asc
 SOURCE=$ROOT/etc/apt/sources.list.d/pomera-kernel.sources
 URL=${POMERA_KERNEL_APT_URL:-https://yasoteien.github.io/pomera-kernel-apt/}
 # The primary fingerprints the bundled key file may hold (space separated).
-KEY_FPRS="E9B307FAF435923A22E2A7109110B3116ECA5467 E8511EBFA0BCC9874407189FA48CDB2CB35DCF76"
+KEY_FPRS="E8511EBFA0BCC9874407189FA48CDB2CB35DCF76"
 key_is_packaged() { [ -e "$ROOT/var/lib/dpkg/info/pomera-archive-keyring.list" ] && [ -s "$KEY" ]; }
 # Another apt source signed with the same key (other than ours).
 key_used_elsewhere() {
