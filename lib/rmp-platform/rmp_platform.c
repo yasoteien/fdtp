@@ -1,5 +1,5 @@
 // This file is part of FDTP (File & Directory Tool for Pomera).
-// SPDX-FileCopyrightText: 2026 yasoteien
+// SPDX-FileCopyrightText: 2027 yasoteien
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* Platform glue: EGL on GBM (KMS) or on an X11 window (XCB), the frame loop
  * (pacing, damage, buffer age, partial update, swap + flip), keyboard,
@@ -101,7 +101,7 @@ typedef EGLSurface (EGLAPIENTRY *CreatePlatformWindowSurfaceFn)(EGLDisplay, EGLC
  * drifts one vblank about every 2.4 minutes (a doubled or dropped frame). */
 #define X11_PERIOD (1.0 / 60.0)
 
-enum { FRAME_NONE, FRAME_ACTIVE, FRAME_SKIP_IDLE, FRAME_SKIP_TIME };
+enum { FRAME_NONE, FRAME_ACTIVE, FRAME_DIRECT, FRAME_SKIP_IDLE, FRAME_SKIP_TIME };
 #define STATS_INTERVALS 512
 
 static volatile sig_atomic_t quit_flag;
@@ -160,6 +160,10 @@ static struct {
     unsigned queued_deadline_seq;
     unsigned long missed_total;
     int vblank_error_reported;
+    /* rmp_frame_direct: on, a frame not presented yet, and given up on. */
+    int direct_on, direct_new;
+    double direct_refused;   /* not again before then */
+    RmpKmsPlanes direct;
     struct termios saved_terminal;
     int terminal_saved;
     /* Statistics of the running one-second window. */
@@ -640,6 +644,7 @@ fail:
     return -1;
 }
 
+static void direct_drop(void);
 static void win_save(int i);
 static void win_load(int i);
 
@@ -654,6 +659,7 @@ void rmp_platform_shutdown(void)
         P.cur = 0;
     }
     rmp_input_close();
+    direct_drop();
     /* Restore the display first so the screen is never left black. */
     int restored = P.kms ? rmp_kms_restore(P.kms) : 0;
     terminal_restore();
@@ -872,21 +878,11 @@ static int tick_frame_begin(rmp_rect *out, int max, double now)
     return begin_region(out, max);
 }
 
-int rmp_frame_begin(rmp_rect *out, int max)
+/* Where the frame begun now is to be shown: interval >= 2 holds its flip
+ * until the vblank before (rmp_frame_end). Sequences count like flip records. */
+static void plan_frame(void)
 {
-    if ((!P.kms && !P.x11) || P.frame_state == FRAME_ACTIVE) return -1;
-    if (max > RMP_REPAINT_MAX) max = RMP_REPAINT_MAX;
-    if (max < 1) return -1;
-    if (P.x11 ? x11_events() < 0 : rmp_kms_dispatch(P.kms) < 0) return -1;
-    double now = rmp_now_seconds();
-    if (P.tick_open) return tick_frame_begin(out, max, now);
-    if (due_time(now) > now) { P.frame_state = FRAME_SKIP_TIME; return 0; }
-    if (!rmp_damage_pending(&P.damage)) { P.frame_state = FRAME_SKIP_IDLE; return 0; }
-    /* Normally immediate (three GBM buffers); blocks only if all are busy. */
-    if (P.kms && rmp_kms_wait_free_buffer(P.kms) < 0) return -1;
     P.frame_begin = rmp_now_seconds();
-    /* Where this frame is to be shown: interval >= 2 holds its flip until
-     * the vblank before (rmp_frame_end). Sequences count like flip records. */
     P.frame_interval = P.pacing.interval;
     P.frame_target = rmp_pacing_target(&P.pacing, P.frame_begin);
     P.frame_has_seq = P.pacing.have_flip && P.have_sequence;
@@ -896,6 +892,26 @@ int rmp_frame_begin(rmp_rect *out, int max)
         P.frame_deadline_seq = P.last_sequence +
             (unsigned)lround((rmp_pacing_deadline(&P.pacing, P.frame_begin) - P.pacing.last_flip) / P.pacing.period);
     }
+}
+
+int rmp_frame_begin(rmp_rect *out, int max)
+{
+    if ((!P.kms && !P.x11) || P.frame_state == FRAME_ACTIVE) return -1;
+    if (max > RMP_REPAINT_MAX) max = RMP_REPAINT_MAX;
+    if (max < 1) return -1;
+    if (P.x11 ? x11_events() < 0 : rmp_kms_dispatch(P.kms) < 0) return -1;
+    double now = rmp_now_seconds();
+    if (P.tick_open) return tick_frame_begin(out, max, now);
+    if (due_time(now) > now) { P.frame_state = FRAME_SKIP_TIME; return 0; }
+    if (P.direct_on) {
+        if (P.direct_new) plan_frame();
+        P.frame_state = P.direct_new ? FRAME_DIRECT : FRAME_SKIP_IDLE;
+        return 0;
+    }
+    if (!rmp_damage_pending(&P.damage)) { P.frame_state = FRAME_SKIP_IDLE; return 0; }
+    /* Normally immediate (three GBM buffers); blocks only if all are busy. */
+    if (P.kms && rmp_kms_wait_free_buffer(P.kms) < 0) return -1;
+    plan_frame();
     return begin_region(out, max);
 }
 
@@ -1032,6 +1048,97 @@ int rmp_frames_end(void)
     return 0;
 }
 
+/* ---- frames without the GPU ---------------------------------------------- */
+static void direct_drop(void)
+{
+    if (!P.direct_new) return;
+    P.direct_new = 0;
+    if (P.direct.release) P.direct.release(P.direct.hold);
+}
+
+int rmp_direct_ready(int bt709)
+{
+    return P.initialized && P.kms && !P.scaled && rmp_now_seconds() >= P.direct_refused && rmp_kms_planes_ready(P.kms, bt709);
+}
+
+int rmp_direct_buffer_create(RmpKmsBuffer *b, int w, int h, int kind)
+{
+    return rmp_kms_buffer_create(P.kms, b, w, h, kind);
+}
+
+int rmp_direct_buffer_import(RmpKmsBuffer *b, int fd, int w, int h, int stride, size_t cbcr_offset)
+{
+    return rmp_kms_buffer_import(P.kms, b, fd, w, h, stride, cbcr_offset);
+}
+
+int rmp_set_refresh(double hz)
+{
+    if (!P.initialized || !P.kms || P.frame_state == FRAME_ACTIVE) return -1;
+    int changed = rmp_kms_set_refresh(P.kms, hz);
+    if (changed <= 0) return changed;
+    const int interval = P.pacing.interval;   /* a new vblank grid */
+    rmp_pacing_init(&P.pacing, rmp_kms_refresh_period(P.kms));
+    rmp_pacing_set_interval(&P.pacing, interval);
+    P.have_sequence = 0;
+    P.queued_valid = 0;
+    if (!P.direct_on) rmp_damage_add_full(&P.damage);
+    return 0;
+}
+
+int rmp_direct_buffer_export(const RmpKmsBuffer *b) { return rmp_kms_buffer_export(P.kms, b); }
+
+void rmp_direct_buffer_destroy(RmpKmsBuffer *b) { rmp_kms_buffer_destroy(P.kms, b); }
+
+void rmp_frame_direct(const RmpKmsPlanes *f)
+{
+    direct_drop();
+    P.direct = *f;
+    P.direct_new = P.direct_on = 1;
+}
+
+void rmp_frame_direct_stop(void)
+{
+    if (!P.direct_on) return;
+    direct_drop();
+    P.direct_on = 0;
+    rmp_damage_add_full(&P.damage);
+}
+
+/* Counts a queued frame; the times are of rmp_frame_end's parts. */
+static void frame_queued(double swap_start, double hold)
+{
+    double now = rmp_now_seconds();
+    sync_flips();   /* the previous flip (interval 1: completed inside present) */
+    int pending = rmp_kms_flip_pending(P.kms);
+    P.queued_valid = pending && P.frame_has_seq;
+    P.queued_deadline_seq = P.frame_deadline_seq;
+    P.queued_interval = P.frame_interval;
+    rmp_pacing_presented(&P.pacing, pending);
+    P.frames++;
+    P.build_sum += (swap_start - P.frame_begin) * 1000;
+    P.swap_sum += (now - swap_start - hold) * 1000;
+    P.hold_sum += hold * 1000;
+    P.px_sum += (double)P.frame_px;
+    stats_report(now);
+}
+
+static int direct_present(void)
+{
+    double start = rmp_now_seconds();
+    hold_flip();
+    double hold = rmp_now_seconds() - start;
+    if (rmp_kms_present_planes(P.kms, &P.direct) < 0) {
+        fprintf(stderr, "display: planes refused, back to GL\n");
+        P.direct_refused = rmp_now_seconds() + 5;
+        rmp_frame_direct_stop();
+        return 0;
+    }
+    P.direct_new = 0;
+    P.frame_px = 0;
+    frame_queued(start, hold);
+    return 0;
+}
+
 int rmp_frame_end(void)
 {
     int state = P.frame_state;
@@ -1040,6 +1147,7 @@ int rmp_frame_end(void)
         if (!P.tick_open) rmp_pacing_idle(&P.pacing, rmp_now_seconds());
         return 0;
     }
+    if (state == FRAME_DIRECT) return direct_present();
     if (state != FRAME_ACTIVE) return 0;
     rmp_gfx_frame_finish();
     if (rmp_gfx_check_error("frame") < 0) return -1;
@@ -1055,20 +1163,8 @@ int rmp_frame_end(void)
     hold_flip();
     double hold = rmp_now_seconds() - hold_start;
     if (rmp_kms_present_gl(P.kms) < 0) return -1;
-    double now = rmp_now_seconds();
     rmp_damage_commit(&P.damage);
-    sync_flips();   /* the previous flip (interval 1: completed inside present) */
-    int pending = rmp_kms_flip_pending(P.kms);
-    P.queued_valid = pending && P.frame_has_seq;
-    P.queued_deadline_seq = P.frame_deadline_seq;
-    P.queued_interval = P.frame_interval;
-    rmp_pacing_presented(&P.pacing, pending);
-    P.frames++;
-    P.build_sum += (swap_start - P.frame_begin) * 1000;
-    P.swap_sum += (now - swap_start - hold) * 1000;
-    P.hold_sum += hold * 1000;
-    P.px_sum += (double)P.frame_px;
-    stats_report(now);
+    frame_queued(swap_start, hold);
     return 0;
 }
 

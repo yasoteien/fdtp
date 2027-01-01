@@ -1,5 +1,5 @@
 // This file is part of FDTP (File & Directory Tool for Pomera).
-// SPDX-FileCopyrightText: 2026 yasoteien
+// SPDX-FileCopyrightText: 2027 yasoteien
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 // Picture order count, reference picture set and reference lists (H.265 8.1.3, 8.3.1, 8.3.2, 8.3.4).

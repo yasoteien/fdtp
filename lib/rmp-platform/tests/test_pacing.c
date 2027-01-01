@@ -1,5 +1,5 @@
 // This file is part of FDTP (File & Directory Tool for Pomera).
-// SPDX-FileCopyrightText: 2026 yasoteien
+// SPDX-FileCopyrightText: 2027 yasoteien
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* rmp_pacing on a simulated vsync display: vblanks at k*period; a flip
  * queued at q lands on the first vblank strictly after q, and not before

@@ -3,7 +3,7 @@
 # headers that SDL2 installs (Homebrew), for Mac syntax checks and the
 # recording GL mock. No EGL/GLES runtime is involved.
 # This file is part of FDTP (File & Directory Tool for Pomera).
-# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-FileCopyrightText: 2027 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 set -eu
 out=$1

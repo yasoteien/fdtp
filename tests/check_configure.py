@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # This file is part of FDTP (File & Directory Tool for Pomera).
-# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-FileCopyrightText: 2027 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Tests of ./configure, mk/install.mk and pomera/ (with pomera_setup.sh, the .deb's
 fdtp-pomera-setup; docs/FDTP_CONFIGURE.md).
@@ -932,6 +932,24 @@ def test_kernel_apt(m):
         code, text = run([shell, helper, "remove"], env=env)
         check(code == 0 and os.path.exists(key), "sources.list user kept the key: " + text)
         os.remove(lst)
+        # The key file belongs to the package pomera-archive-keyring (it may hold newer
+        # keys): source and remove leave it alone, status does not list it.
+        owner = os.path.join(root, "var/lib/dpkg/info/pomera-archive-keyring.list")
+        os.makedirs(os.path.dirname(owner), exist_ok=True)
+        open(owner, "w").close()
+        with open(key, "w") as f:
+            f.write("a newer key file\n")
+        code, text = run([shell, helper, "source"], env=env)
+        check(code == 0 and os.path.exists(source) and open(key).read() == "a newer key file\n", "packaged key, source: " + text)
+        code, text = run([shell, helper, "remove"], env=env)
+        check(code == 0 and not os.path.exists(source) and open(key).read() == "a newer key file\n", "packaged key, remove: " + text)
+        code, text = run([shell, helper, "status"], env=env)
+        check(code == 1, "packaged key, status: " + text)
+        # Installed but the key file is gone: put the bundled one back.
+        os.remove(key)
+        code, text = run([shell, helper, "source"], env=env)
+        check(code == 0 and open(key, "rb").read() == bundled, "packaged key missing, source: " + text)
+        os.remove(owner)
         code, text = run([shell, helper, "remove"], env=env)
         check(code == 0 and not os.path.exists(key), "no other user: key removed: " + text)
         # Either our source or an unused key means status=true.

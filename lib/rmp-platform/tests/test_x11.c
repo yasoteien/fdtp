@@ -1,5 +1,5 @@
 // This file is part of FDTP (File & Directory Tool for Pomera).
-// SPDX-FileCopyrightText: 2026 yasoteien
+// SPDX-FileCopyrightText: 2027 yasoteien
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* The X11 window's names and icon (rmp_x11.c, revision 1 item 23): by
  * default WM_NAME / WM_CLASS stay "rmp-jukebox" with no _NET_WM_NAME and no

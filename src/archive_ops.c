@@ -1,5 +1,5 @@
 // This file is part of FDTP (File & Directory Tool for Pomera).
-// SPDX-FileCopyrightText: 2026 yasoteien
+// SPDX-FileCopyrightText: 2027 yasoteien
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* Part of archive.o (included from archive.c): extracting archives, and
  * the u/U operation screen (prompt, tree). p is archive_pack.c. */

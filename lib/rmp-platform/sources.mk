@@ -1,5 +1,5 @@
 # This file is part of FDTP (File & Directory Tool for Pomera).
-# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-FileCopyrightText: 2027 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Platform sources for port/app/Makefile (include this file).
 # Paths are absolute, so the includer's directory does not matter.

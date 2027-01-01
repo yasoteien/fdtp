@@ -26,7 +26,7 @@
 # compatible or model has no "dm250"; FDTP_CONFIGURE_DT replaces
 # /proc/device-tree, for the tests).
 # This file is part of FDTP (File & Directory Tool for Pomera).
-# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-FileCopyrightText: 2027 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 set -eu
 DIR=$(cd "$(dirname "$0")" && pwd)

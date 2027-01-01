@@ -1,5 +1,5 @@
 // This file is part of FDTP (File & Directory Tool for Pomera).
-// SPDX-FileCopyrightText: 2026 yasoteien
+// SPDX-FileCopyrightText: 2027 yasoteien
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #define _POSIX_C_SOURCE 200809L
 #include "rmp_kms.h"
@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <time.h>
 #include <unistd.h>
 #include <xf86drm.h>
@@ -26,12 +27,20 @@ struct Fb {
     uint32_t id;
 };
 
+enum { PL_FB, PL_CRTC, PL_SX, PL_SY, PL_SW, PL_SH, PL_X, PL_Y, PL_W, PL_H, PL_PROPS };
+static const char *const plane_prop_names[PL_PROPS] = {
+    "FB_ID", "CRTC_ID", "SRC_X", "SRC_Y", "SRC_W", "SRC_H", "CRTC_X", "CRTC_Y", "CRTC_W", "CRTC_H"
+};
+struct Plane { uint32_t id, prop[PL_PROPS]; };
+struct Hold { void (*release)(void *); void *hold; };
+
 struct RmpKms {
     int fd;
     bool changed, pending;
     uint32_t connector, crtc, format;
     uint32_t vblank_crtc;          /* drmWaitVBlank type bits of the CRTC's index */
-    drmModeModeInfo mode;
+    drmModeModeInfo mode, own_mode;
+    bool remode;                   /* mode changed, not set yet */
     drmModeCrtc *original;
     uint32_t *original_connectors;
     int original_connector_count;
@@ -40,6 +49,16 @@ struct RmpKms {
     /* front: on screen. next: queued by a pending pageflip (becomes front
      * when the flip event arrives; the old front is released then). */
     struct gbm_bo *front, *next;
+    /* The planes (rmp_kms_planes_ready). front_hold / next_hold go with front
+     * / next: a frame of the planes has a hold, a GL frame a bo. */
+    int planes_state;              /* 0 not tried, 1 usable, -1 not */
+    bool planes_on;                /* the last queued frame used them */
+    struct Plane video, overlay;
+    uint32_t color_encoding;       /* property; 0: always BT.601 */
+    uint64_t bt601, bt709;
+    uint32_t blend_mode;           /* property of plane 1; 0: the kernel has only one mode */
+    uint64_t coverage;
+    struct Hold front_hold, next_hold;
     /* Completed flips: vblank timestamps (s) and sequence numbers. */
     unsigned long flips;
     double flip_time[FLIP_RECORDS];
@@ -183,6 +202,14 @@ static uint32_t bo_fb(RmpKms *k, struct gbm_bo *bo)
     return fb->id;
 }
 
+static void drop_hold(struct Hold *h)
+{
+    struct Hold old = *h;
+    h->release = NULL;
+    h->hold = NULL;
+    if (old.release) old.release(old.hold);
+}
+
 static void flip_done(int fd, unsigned sequence, unsigned sec,
                       unsigned usec, void *data)
 {
@@ -194,6 +221,10 @@ static void flip_done(int fd, unsigned sequence, unsigned sec,
     if (k->front) gbm_surface_release_buffer(k->surface, k->front);
     k->front = k->next;
     k->next = NULL;
+    drop_hold(&k->front_hold);
+    k->front_hold = k->next_hold;
+    k->next_hold.release = NULL;
+    k->next_hold.hold = NULL;
     unsigned slot = (unsigned)(k->flips % FLIP_RECORDS);
     k->flip_time[slot] = (double)sec + (double)usec / 1e6;
     k->flip_sequence[slot] = sequence;
@@ -258,21 +289,64 @@ static int wait_flip(RmpKms *k)
     return 0;
 }
 
+static void add_plane(drmModeAtomicReq *req, const struct Plane *p, uint32_t crtc, uint32_t fb,
+                      RmpKmsRect src, RmpKmsRect dst)
+{
+    const uint64_t v[PL_PROPS] = {
+        fb, fb ? crtc : 0, (uint64_t)src.x << 16, (uint64_t)src.y << 16, (uint64_t)src.w << 16, (uint64_t)src.h << 16,
+        (uint64_t)(int64_t)dst.x, (uint64_t)(int64_t)dst.y, (uint64_t)dst.w, (uint64_t)dst.h
+    };
+    for (int i = 0; i < PL_PROPS; ++i) drmModeAtomicAddProperty(req, p->id, p->prop[i], v[i]);
+}
+
+/* Both planes in one commit, on the next vblank, with a flip event. */
+static int commit_planes(RmpKms *k, uint32_t fb, RmpKmsRect src, RmpKmsRect dst, const RmpKmsPlanes *p)
+{
+    drmModeAtomicReq *req = drmModeAtomicAlloc();
+    if (!req) return -1;
+    const RmpKmsRect none = {0, 0, 0, 0};
+    add_plane(req, &k->video, k->crtc, fb, src, dst);
+    if (k->color_encoding)
+        drmModeAtomicAddProperty(req, k->video.id, k->color_encoding, p && p->bt709 ? k->bt709 : k->bt601);
+    if (p && p->overlay_fb) {
+        const RmpKmsRect at = {p->overlay_x, p->overlay_y, p->overlay_src.w, p->overlay_src.h};
+        add_plane(req, &k->overlay, k->crtc, p->overlay_fb, p->overlay_src, at);
+        if (k->blend_mode) drmModeAtomicAddProperty(req, k->overlay.id, k->blend_mode, k->coverage);
+    } else add_plane(req, &k->overlay, k->crtc, 0, none, none);
+    int ret = drmModeAtomicCommit(k->fd, req, DRM_MODE_PAGE_FLIP_EVENT | DRM_MODE_ATOMIC_NONBLOCK, k);
+    int saved = errno;
+    drmModeAtomicFree(req);
+    errno = saved;
+    return ret == 0 ? 0 : -1;
+}
+
 /* Returns 1 after a modeset (fb is on screen now), 0 after queueing a
  * vsync-aligned pageflip (no ASYNC flag, no tearing), -1 on error. Only a
  * still-pending previous flip makes this wait. */
 static int present(RmpKms *k, uint32_t fb)
 {
-    if (!k->changed) {
-        if (drmModeSetCrtc(k->fd, k->crtc, fb, 0, 0,
-                           &k->connector, 1, &k->mode) != 0) return -1;
+    if (!k->changed || k->remode) {
+        if (k->pending && wait_flip(k) != 0) return -1;
+        if (k->planes_on) drmModeSetPlane(k->fd, k->overlay.id, k->crtc, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        if (drmModeSetCrtc(k->fd, k->crtc, fb, 0, 0, &k->connector, 1, &k->mode) != 0) {
+            if (!k->remode) return -1;
+            report("refresh rate, back to the panel's own");
+            k->mode = k->own_mode;
+            if (drmModeSetCrtc(k->fd, k->crtc, fb, 0, 0, &k->connector, 1, &k->mode) != 0) return -1;
+        }
         k->changed = true;
+        k->remode = false;
+        k->planes_on = false;
         return 1;
     }
     /* SIGINT/SIGTERM only set the main-loop flag. Keep queued buffers alive
      * until completion even when poll is interrupted; close handles failure. */
     if (k->pending && wait_flip(k) != 0) return -1;
-    if (drmModePageFlip(k->fd, k->crtc, fb, DRM_MODE_PAGE_FLIP_EVENT, k) != 0)
+    if (k->planes_on) {   /* back from the planes: another format and size */
+        const RmpKmsRect all = {0, 0, k->mode.hdisplay, k->mode.vdisplay};
+        if (commit_planes(k, fb, all, all, NULL) != 0) return -1;
+        k->planes_on = false;
+    } else if (drmModePageFlip(k->fd, k->crtc, fb, DRM_MODE_PAGE_FLIP_EVENT, k) != 0)
         return -1;
     k->pending = true;
     return 0;
@@ -287,6 +361,7 @@ RmpKms *rmp_kms_open(const char *card)
     k->fd = open(card ? card : "/dev/dri/card0", O_RDWR | O_CLOEXEC);
     if (k->fd < 0) goto fail;
     if (choose_output(k) < 0) goto fail;
+    k->own_mode = k->mode;
     /* rockchip card0 is the display device; Mesa kmsro routes rendering to
      * lima. GBM and EGL must both use this device, not renderD128 directly.
      * Linear, single-plane 32-bit RGB scanout is assumed. Surface creation
@@ -323,6 +398,38 @@ double rmp_kms_refresh_period(const RmpKms *k)
 {
     if (!k || !k->mode.clock || !k->mode.htotal || !k->mode.vtotal) return 1.0 / 60;
     return (double)k->mode.htotal * k->mode.vtotal / ((double)k->mode.clock * 1000.0);
+}
+
+int rmp_kms_set_refresh(RmpKms *k, double hz)
+{
+    if (!k) return -1;
+    drmModeModeInfo m = k->own_mode;
+    if (hz > 0) {
+        const int vback = m.vtotal - m.vsync_start, vsync = m.vsync_end - m.vsync_start;
+        const int hback = m.htotal - m.hsync_start, hsync = m.hsync_end - m.hsync_start;
+        const int vmin = m.vdisplay + vback + 3, hmin = m.hdisplay + hback + 3;   /* front porches of 3 at least */
+        const double clock = m.clock * 1000.0;
+        int vt = (int)(clock / (m.htotal * hz) + 0.5), ht = m.htotal;
+        if (vt < vmin) {
+            vt = vmin;
+            ht = (int)(clock / (vt * hz) + 0.5);
+        }
+        if (ht < hmin || vt > 4095) return -1;
+        m.vtotal = (uint16_t)vt;
+        m.vsync_start = (uint16_t)(vt - vback);
+        m.vsync_end = (uint16_t)(m.vsync_start + vsync);
+        m.htotal = (uint16_t)ht;
+        m.hsync_start = (uint16_t)(ht - hback);
+        m.hsync_end = (uint16_t)(m.hsync_start + hsync);
+        m.vrefresh = (uint32_t)(hz + 0.5);
+        m.type = DRM_MODE_TYPE_USERDEF;
+        snprintf(m.name, sizeof m.name, "%ux%u@%.2f", m.hdisplay, m.vdisplay, hz);
+    }
+    if (m.htotal == k->mode.htotal && m.vtotal == k->mode.vtotal) return 0;
+    k->mode = m;
+    k->remode = true;
+    fprintf(stderr, "kms: %.3f Hz\n", 1.0 / rmp_kms_refresh_period(k));
+    return 1;
 }
 
 double rmp_kms_active_refresh_period(const char *card)
@@ -407,10 +514,191 @@ int rmp_kms_present_gl(RmpKms *k)
     }
     if (ret == 1) {
         if (k->front) gbm_surface_release_buffer(k->surface, k->front);
+        drop_hold(&k->front_hold);
         k->front = bo;
     } else {
         k->next = bo;
     }
+    return 0;
+}
+
+/* ---- planes -------------------------------------------------------------- */
+static uint32_t find_prop(int fd, uint32_t plane, const char *name, uint64_t *value,
+                          const char *const *names, uint64_t *const *values)
+{
+    uint32_t id = 0;
+    drmModeObjectProperties *list = drmModeObjectGetProperties(fd, plane, DRM_MODE_OBJECT_PLANE);
+    for (uint32_t i = 0; list && i < list->count_props && !id; ++i) {
+        drmModePropertyRes *p = drmModeGetProperty(fd, list->props[i]);
+        if (p && !strcmp(p->name, name)) {
+            id = p->prop_id;
+            if (value) *value = list->prop_values[i];
+            for (int e = 0; names && e < p->count_enums; ++e)
+                for (int n = 0; names[n]; ++n)
+                    if (!strcmp(p->enums[e].name, names[n])) *values[n] = p->enums[e].value;
+        }
+        drmModeFreeProperty(p);
+    }
+    drmModeFreeObjectProperties(list);
+    return id;
+}
+
+static bool plane_has(const drmModePlane *p, uint32_t format)
+{
+    for (uint32_t i = 0; i < p->count_formats; ++i) if (p->formats[i] == format) return true;
+    return false;
+}
+
+static int planes_open(RmpKms *k)
+{
+    if (drmSetClientCap(k->fd, DRM_CLIENT_CAP_UNIVERSAL_PLANES, 1) != 0 ||
+        drmSetClientCap(k->fd, DRM_CLIENT_CAP_ATOMIC, 1) != 0) return -1;
+    drmModeRes *res = drmModeGetResources(k->fd);
+    uint32_t bit = 0;
+    for (int c = 0; res && c < res->count_crtcs && c < 32; ++c) if (res->crtcs[c] == k->crtc) bit = 1u << c;
+    drmModeFreeResources(res);
+    drmModePlaneRes *list = drmModeGetPlaneResources(k->fd);
+    for (uint32_t i = 0; list && i < list->count_planes; ++i) {
+        drmModePlane *p = drmModeGetPlane(k->fd, list->planes[i]);
+        uint64_t type = DRM_PLANE_TYPE_OVERLAY;
+        if (p && (p->possible_crtcs & bit)) {
+            find_prop(k->fd, p->plane_id, "type", &type, NULL, NULL);
+            if (type == DRM_PLANE_TYPE_PRIMARY && plane_has(p, DRM_FORMAT_NV12)) k->video.id = p->plane_id;
+            else if (type != DRM_PLANE_TYPE_PRIMARY && plane_has(p, DRM_FORMAT_ABGR8888)) k->overlay.id = p->plane_id;
+        }
+        drmModeFreePlane(p);
+    }
+    drmModeFreePlaneResources(list);
+    if (!k->video.id || !k->overlay.id) { errno = ENOTSUP; return -1; }
+    for (int i = 0; i < PL_PROPS; ++i) {
+        k->video.prop[i] = find_prop(k->fd, k->video.id, plane_prop_names[i], NULL, NULL, NULL);
+        k->overlay.prop[i] = find_prop(k->fd, k->overlay.id, plane_prop_names[i], NULL, NULL, NULL);
+        if (!k->video.prop[i] || !k->overlay.prop[i]) { errno = ENOTSUP; return -1; }
+    }
+    static const char *const names[] = {"ITU-R BT.601 YCbCr", "ITU-R BT.709 YCbCr", NULL};
+    uint64_t *const values[] = {&k->bt601, &k->bt709};
+    k->bt601 = k->bt709 = UINT64_MAX;
+    k->color_encoding = find_prop(k->fd, k->video.id, "COLOR_ENCODING", NULL, names, values);
+    if (k->bt601 == UINT64_MAX || k->bt709 == UINT64_MAX) k->color_encoding = 0;
+    static const char *const modes[] = {"Coverage", NULL};
+    uint64_t *const mode[] = {&k->coverage};
+    k->coverage = UINT64_MAX;
+    k->blend_mode = find_prop(k->fd, k->overlay.id, "pixel blend mode", NULL, modes, mode);
+    if (k->coverage == UINT64_MAX) k->blend_mode = 0;
+    return 0;
+}
+
+int rmp_kms_planes_ready(RmpKms *k, int bt709)
+{
+    if (!k) return 0;
+    if (!k->planes_state) {
+        k->planes_state = planes_open(k) == 0 ? 1 : -1;
+        fprintf(stderr, "kms: planes %s%s\n", k->planes_state > 0 ? "NV12 + RGBA" : "not usable",
+                k->planes_state < 0 ? "" : k->color_encoding ? ", BT.601 and BT.709" : ", BT.601 only");
+    }
+    /* A new mode is set with a GL frame or over one. */
+    if (k->remode && !k->front) return 0;
+    return k->planes_state > 0 && (!bt709 || k->color_encoding);
+}
+
+static int add_fb(RmpKms *k, RmpKmsBuffer *b, uint32_t handle, uint32_t format)
+{
+    const bool nv12 = format == DRM_FORMAT_NV12;
+    const uint32_t handles[4] = {handle, nv12 ? handle : 0, 0, 0};
+    const uint32_t pitches[4] = {(uint32_t)b->stride, nv12 ? (uint32_t)b->stride : 0, 0, 0};
+    const uint32_t offsets[4] = {0, nv12 ? (uint32_t)b->cbcr_offset : 0, 0, 0};
+    return drmModeAddFB2(k->fd, (uint32_t)b->width, (uint32_t)b->height, format, handles, pitches, offsets, &b->fb, 0);
+}
+
+int rmp_kms_buffer_create(RmpKms *k, RmpKmsBuffer *b, int w, int h, int kind)
+{
+    const bool nv12 = kind == RMP_KMS_NV12;
+    memset(b, 0, sizeof *b);
+    if (!k || w < 1 || h < 1) { errno = EINVAL; return -1; }
+    struct drm_mode_create_dumb c;
+    memset(&c, 0, sizeof c);
+    c.width = (uint32_t)w;
+    c.height = (uint32_t)(nv12 ? h + (h + 1) / 2 : h);
+    c.bpp = nv12 ? 8 : kind == RMP_KMS_RGB ? 24 : 32;
+    if (drmIoctl(k->fd, DRM_IOCTL_MODE_CREATE_DUMB, &c) != 0) return -1;
+    b->handle = c.handle;
+    b->width = w;
+    b->height = h;
+    b->stride = (int)c.pitch;
+    b->size = (size_t)c.size;
+    b->cbcr_offset = nv12 ? (size_t)c.pitch * (size_t)h : 0;
+    struct drm_mode_map_dumb m;
+    memset(&m, 0, sizeof m);
+    m.handle = b->handle;
+    if (add_fb(k, b, b->handle, nv12 ? DRM_FORMAT_NV12 : kind == RMP_KMS_RGB ? DRM_FORMAT_BGR888 : DRM_FORMAT_ABGR8888) == 0 &&
+        drmIoctl(k->fd, DRM_IOCTL_MODE_MAP_DUMB, &m) == 0) {
+        void *p = mmap(NULL, b->size, PROT_READ | PROT_WRITE, MAP_SHARED, k->fd, (off_t)m.offset);
+        if (p != MAP_FAILED) {
+            b->pixels = p;
+            return 0;
+        }
+    }
+    int saved = errno;
+    rmp_kms_buffer_destroy(k, b);
+    errno = saved;
+    return -1;
+}
+
+int rmp_kms_buffer_import(RmpKms *k, RmpKmsBuffer *b, int fd, int w, int h, int stride, size_t cbcr_offset)
+{
+    memset(b, 0, sizeof *b);
+    uint32_t handle = 0;
+    if (!k || drmPrimeFDToHandle(k->fd, fd, &handle) != 0) return -1;
+    b->width = w;
+    b->height = h;
+    b->stride = stride;
+    b->cbcr_offset = cbcr_offset;
+    int ret = add_fb(k, b, handle, DRM_FORMAT_NV12), saved = errno;
+    /* The framebuffer keeps the memory. */
+    struct drm_gem_close gem;
+    memset(&gem, 0, sizeof gem);
+    gem.handle = handle;
+    drmIoctl(k->fd, DRM_IOCTL_GEM_CLOSE, &gem);
+    errno = saved;
+    return ret == 0 ? 0 : -1;
+}
+
+int rmp_kms_buffer_export(RmpKms *k, const RmpKmsBuffer *b)
+{
+    int fd = -1;
+    // Writable: the RGA writes into it, and its driver refuses a read-only dma-buf (EACCES).
+    if (!k || !b->handle || drmPrimeHandleToFD(k->fd, b->handle, DRM_CLOEXEC | DRM_RDWR, &fd) != 0) return -1;
+    return fd;
+}
+
+void rmp_kms_buffer_destroy(RmpKms *k, RmpKmsBuffer *b)
+{
+    if (!k || !b) return;
+    if (b->pixels) munmap(b->pixels, b->size);
+    if (b->fb) drmModeRmFB(k->fd, b->fb);
+    if (b->handle) {
+        struct drm_mode_destroy_dumb d;
+        memset(&d, 0, sizeof d);
+        d.handle = b->handle;
+        drmIoctl(k->fd, DRM_IOCTL_MODE_DESTROY_DUMB, &d);
+    }
+    memset(b, 0, sizeof *b);
+}
+
+int rmp_kms_present_planes(RmpKms *k, const RmpKmsPlanes *p)
+{
+    if (!k || !p || !k->changed || !rmp_kms_planes_ready(k, 0)) { errno = EINVAL; return -1; }
+    if (k->pending && wait_flip(k) != 0) { report("wait for pageflip"); return -1; }
+    if (k->remode && k->front) {   /* with what is on the screen */
+        const struct Fb *fb = gbm_bo_get_user_data(k->front);
+        if (drmModeSetCrtc(k->fd, k->crtc, fb->id, 0, 0, &k->connector, 1, &k->mode) != 0) { report("mode"); return -1; }   /* GL takes over and sets it */
+        k->remode = false;
+    }
+    if (commit_planes(k, p->video_fb, p->src, p->dst, p) != 0) { report("planes"); return -1; }
+    k->planes_on = true;
+    k->pending = true;
+    k->next_hold.release = p->release;
+    k->next_hold.hold = p->hold;
     return 0;
 }
 
@@ -423,6 +711,8 @@ int rmp_kms_restore(RmpKms *k)
         report("wait for pageflip before restore");
     /* After a failed wait the queued buffer stays locked (k->next) and is
      * only released by rmp_kms_close after the CRTC no longer scans it out. */
+    if (k->planes_state > 0 && (k->planes_on || k->front_hold.release || k->next_hold.release))
+        drmModeSetPlane(k->fd, k->overlay.id, k->crtc, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     drmModeCrtc *o = k->original;
     int ret = drmModeSetCrtc(k->fd, o->crtc_id, o->buffer_id, o->x, o->y,
                               o->mode_valid ? k->original_connectors : NULL,
@@ -451,6 +741,8 @@ void rmp_kms_close(RmpKms *k)
         fprintf(stderr, "kms: retaining scanout resources until process exit\n");
         return;
     }
+    drop_hold(&k->front_hold);
+    drop_hold(&k->next_hold);
     if (k->surface) {
         if (k->next) gbm_surface_release_buffer(k->surface, k->next);
         if (k->front) gbm_surface_release_buffer(k->surface, k->front);

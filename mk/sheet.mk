@@ -1,5 +1,5 @@
 # This file is part of FDTP (File & Directory Tool for Pomera).
-# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-FileCopyrightText: 2027 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Tables (docs/FDTP_VIEWERS.md stage 4): csv, tsv and xlsx on zlib and expat
 # with the zip reader/writer src/zipfile.c (also for the later Office viewers

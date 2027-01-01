@@ -1,5 +1,5 @@
 // This file is part of FDTP (File & Directory Tool for Pomera).
-// SPDX-FileCopyrightText: 2026 yasoteien
+// SPDX-FileCopyrightText: 2027 yasoteien
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* GLES2 2D drawing shared by every screen (from poc/pomera-scope src/gl.c).
  * Batches quads/polygons into one client-side vertex array and flushes on a

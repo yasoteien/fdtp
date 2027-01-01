@@ -28,7 +28,7 @@
 # FDTP_POMERA_DIR, where the scripts are; FDTP_KERNEL_APT_ROOT, FDTP_WIFI_PS_ROOT
 # and FDTP_LEGACY_ROOT prefix the paths of those scripts and of the 1.18 leftovers.
 # This file is part of FDTP (File & Directory Tool for Pomera).
-# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-FileCopyrightText: 2027 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 set -u
 if [ -n "${FDTP_POMERA_DIR:-}" ]; then PDIR=$FDTP_POMERA_DIR

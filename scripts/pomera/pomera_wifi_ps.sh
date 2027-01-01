@@ -12,7 +12,7 @@
 # For the tests: FDTP_WIFI_PS_ROOT prefixes the path; FDTP_WIFI_PS_IW and
 # FDTP_WIFI_PS_SYSTEMCTL replace iw and systemctl; FDTP_CONFIGURE_UID, id -u.
 # This file is part of FDTP (File & Directory Tool for Pomera).
-# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-FileCopyrightText: 2027 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 set -eu
 ROOT=${FDTP_WIFI_PS_ROOT:-}

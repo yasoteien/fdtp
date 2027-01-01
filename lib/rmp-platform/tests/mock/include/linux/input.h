@@ -1,5 +1,5 @@
 // This file is part of FDTP (File & Directory Tool for Pomera).
-// SPDX-FileCopyrightText: 2026 yasoteien
+// SPDX-FileCopyrightText: 2027 yasoteien
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* Minimal stand-in for <linux/input.h> (Mac tests only; values of the
  * codes match input-event-codes.h, the ioctl numbers are mock values). */

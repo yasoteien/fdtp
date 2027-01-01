@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # This file is part of FDTP (File & Directory Tool for Pomera).
-# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-FileCopyrightText: 2027 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """pomera/pomera_atok_mozc.py with the fake fdtp-dict (tests/dict_helper_fake.py):
 the user's own Mozc dictionaries stay byte for byte, the ATOK ones are added

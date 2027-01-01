@@ -1,5 +1,5 @@
 // This file is part of FDTP (File & Directory Tool for Pomera).
-// SPDX-FileCopyrightText: 2026 yasoteien
+// SPDX-FileCopyrightText: 2027 yasoteien
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* The stock dictionaries in the reader box (revision 1 §16): the choice of
  * book, the keys and the box; fdtp-dict reads the books (dict_ui.h). */

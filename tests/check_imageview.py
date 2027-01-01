@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # This file is part of FDTP (File & Directory Tool for Pomera).
-# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-FileCopyrightText: 2027 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Stage 2 image viewer checks (docs/FDTP_VIEWERS.md). Everything generated
 stays under BUILD; no network. Builds the harness (tests/imageview_harness.c)

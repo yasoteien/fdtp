@@ -37,7 +37,7 @@
 # The fstab line lets mount(8) set up the read-only loop itself (loop,offset,
 # sizelimit); nofail so a missing or changed eMMC never stops the boot.
 # This file is part of FDTP (File & Directory Tool for Pomera).
-# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-FileCopyrightText: 2027 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 set -eu
 DEV=/dev/mmcblk0

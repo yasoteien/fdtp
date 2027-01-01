@@ -4,7 +4,7 @@
 # -o: the editor starts mozc_server, which outlives FDTP and would keep the lock (2026-12-28, 34 minutes).
 # Every frame against the canvas, starting and ending again and again, killed, and the ways back to GL.
 # This file is part of FDTP (File & Directory Tool for Pomera).
-# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-FileCopyrightText: 2027 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 exe=$1; dir=$2; export FDTP_LANGUAGE=ja; o=$(mktemp -d ~/work/fdtp/gate.XXXX)
 # A home of the tests' own (kept: the first start of the input method is slow), so that the servers started here can be told from the user's.

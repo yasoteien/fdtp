@@ -1,5 +1,5 @@
 // This file is part of FDTP (File & Directory Tool for Pomera).
-// SPDX-FileCopyrightText: 2026 yasoteien
+// SPDX-FileCopyrightText: 2027 yasoteien
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* GLES2 painter, layers and per-frame target/scissor handling.
  * Ported from poc/pomera-scope src/gl.c. Changes for the app:

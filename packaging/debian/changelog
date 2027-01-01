@@ -1,3 +1,13 @@
+fdtp (1.24-1) trixie; urgency=medium
+
+  * Pomera DM250: a new key (RSA 4096) for the apt repositories, beside the
+    one used so far. The package pomera-archive-keyring brings it, and is
+    recommended by the armhf package.
+  * fdtp-pomera-setup leaves the key file of that package alone.
+  * The programs are the same as in 1.23.
+
+ -- yasoteien <263659156+yasoteien@users.noreply.github.com>  Fri, 01 Jan 2027 15:00:00 +0900
+
 fdtp (1.23-1) trixie; urgency=medium
 
   * Pomera DM250: Enter or v on .mp4, .mov and .m4v plays the video on the

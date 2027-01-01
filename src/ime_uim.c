@@ -1,5 +1,5 @@
 // This file is part of FDTP (File & Directory Tool for Pomera).
-// SPDX-FileCopyrightText: 2026 yasoteien
+// SPDX-FileCopyrightText: 2027 yasoteien
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* Japanese input through libuim (Linux; uim 1.9.6 + Mozc on the Pomera).
  * Used the way uim-fep uses it: uim_init once, then one context per Ime

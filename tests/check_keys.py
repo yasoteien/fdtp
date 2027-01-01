@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # This file is part of FDTP (File & Directory Tool for Pomera).
-# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-FileCopyrightText: 2027 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Revision 1 B acceptance (docs/FDTP_REVISION1.md §1 1 2 8 9 10 11 18, §2, §3 14):
 the new key assignments, run through the headless entrance with tests/keys_*.keys.

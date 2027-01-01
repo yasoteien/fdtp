@@ -1,5 +1,5 @@
 # This file is part of FDTP (File & Directory Tool for Pomera).
-# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-FileCopyrightText: 2027 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Slides (docs/FDTP_VIEWERS.md stage 6): pptx display on expat over
 # src/zipfile.c, pictures through the stage 2 decoders. slideview itself is

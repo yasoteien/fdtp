@@ -1,5 +1,5 @@
 // This file is part of FDTP (File & Directory Tool for Pomera).
-// SPDX-FileCopyrightText: 2026 yasoteien
+// SPDX-FileCopyrightText: 2027 yasoteien
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* Streaming modern image readers. Large raster allocation is limited to GIF
  * compositing and interlaced PNG (64 MiB); ordinary PNG/JPEG use scanlines,

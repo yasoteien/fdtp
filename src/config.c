@@ -1,5 +1,5 @@
 // This file is part of FDTP (File & Directory Tool for Pomera).
-// SPDX-FileCopyrightText: 2026 yasoteien
+// SPDX-FileCopyrightText: 2027 yasoteien
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #define _POSIX_C_SOURCE 200809L
 /* Stage 1c: /etc/fdtprc and ~/.fdtprc (docs/FDTP_STAGE1_OPS.md 1c).

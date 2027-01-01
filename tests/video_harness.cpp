@@ -1,5 +1,5 @@
 // This file is part of FDTP (File & Directory Tool for Pomera).
-// SPDX-FileCopyrightText: 2026 yasoteien
+// SPDX-FileCopyrightText: 2027 yasoteien
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The video player's reading side without a VPU (tests/check_video.py, under ASan and UBSan, and TSan):
 //   video-harness FILE...        for each file one line: exit code (video_exit.h), size, pictures, "why"

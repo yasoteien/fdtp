@@ -3,7 +3,7 @@
 # FDTP_DIR: fdtp/ with its cross build done; HWACCEL_DIR: rga.c rga.h rk_rga1.h
 # (port/hwaccel, on the common branch until it is merged); OUT: the program.
 # This file is part of FDTP (File & Directory Tool for Pomera).
-# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-FileCopyrightText: 2027 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 set -e
 R=${SYSROOT:-$HOME/work/sysroot-armhf} B=$1/build-arm-linux-gnueabihf T=arm-linux-gnueabihf

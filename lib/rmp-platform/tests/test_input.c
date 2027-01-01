@@ -1,5 +1,5 @@
 // This file is part of FDTP (File & Directory Tool for Pomera).
-// SPDX-FileCopyrightText: 2026 yasoteien
+// SPDX-FileCopyrightText: 2027 yasoteien
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* rmp_input.c against a mock /dev/input (directory, devices, reads, ioctls).
  * Cases: found by exact name among decoys; missing at start and found by a

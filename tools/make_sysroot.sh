@@ -11,7 +11,7 @@
 #               that the .deb's fdtp uses Debian's shared ones
 #   default SYSROOT ~/work/sysroot-ARCH (with -d ~/work/sysroot-ARCH-deb)
 # This file is part of FDTP (File & Directory Tool for Pomera).
-# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-FileCopyrightText: 2027 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 set -euo pipefail
 ARCH=armhf DEB=0

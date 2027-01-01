@@ -1,5 +1,5 @@
 // This file is part of FDTP (File & Directory Tool for Pomera).
-// SPDX-FileCopyrightText: 2026 yasoteien
+// SPDX-FileCopyrightText: 2027 yasoteien
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // fdtp-video: plays the picture of an H.264 or H.265 file (.mp4 .mov .m4v) on the Pomera's own screen
 // (docs/hwaccel/FDTP.md 6). FDTP starts it after giving the display up and waits; its exit status says why

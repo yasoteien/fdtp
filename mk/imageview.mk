@@ -1,5 +1,5 @@
 # This file is part of FDTP (File & Directory Tool for Pomera).
-# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-FileCopyrightText: 2027 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Image viewer (docs/FDTP_VIEWERS.md stage 2). Module .mk convention: append
 # source names (src/NAME.c) to MODULES, flags to MODULE_CFLAGS / MODULE_LIBS.

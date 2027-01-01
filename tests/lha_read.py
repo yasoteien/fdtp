@@ -1,5 +1,5 @@
 # This file is part of FDTP (File & Directory Tool for Pomera).
-# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-FileCopyrightText: 2027 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Reading LHa headers in the tests (revision 1 D): levels 0, 1 and 2.
 

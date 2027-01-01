@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # This file is part of FDTP (File & Directory Tool for Pomera).
-# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-FileCopyrightText: 2027 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Stage 1b acceptance: archive browser, u/U/p and the launcher; revision 1 D:
 the p box (format, level, LHa names, same-name rule, progress) and the

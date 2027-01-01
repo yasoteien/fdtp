@@ -9,7 +9,7 @@
 #           as with a USB device that does not answer
 # Notes the time and the word in $FDTP_FAKE_OUT/played.
 # This file is part of FDTP (File & Directory Tool for Pomera).
-# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-FileCopyrightText: 2027 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 mode=$(cat "$FDTP_FAKE_OUT/mode")
 echo "$(date +%s.%N) $$ $mode" >> "$FDTP_FAKE_OUT/played"

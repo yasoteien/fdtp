@@ -1,5 +1,5 @@
 // This file is part of FDTP (File & Directory Tool for Pomera).
-// SPDX-FileCopyrightText: 2026 yasoteien
+// SPDX-FileCopyrightText: 2027 yasoteien
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* Deterministic lifecycle tests of rmp_kms.c (ported from the PoC's
  * tests/kms_mock/test_kms.c; the CPU dumb-buffer cases are gone with the

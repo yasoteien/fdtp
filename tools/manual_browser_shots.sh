@@ -10,7 +10,7 @@
 # the pages with Chrome headless. The name shown is pomera; no address is in
 # the page itself. Work in fdtp/build/manual-browser (not /tmp).
 # This file is part of FDTP (File & Directory Tool for Pomera).
-# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-FileCopyrightText: 2027 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 set -euo pipefail
 APP=$(cd "$(dirname "$0")/.." && pwd)

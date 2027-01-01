@@ -1,5 +1,5 @@
 # This file is part of FDTP (File & Directory Tool for Pomera).
-# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-FileCopyrightText: 2027 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Book mode (docs/FDTP_装丁本_設計.md): the pictures (book_art) and the
 # outline font (book_font: FreeType draws, HarfBuzz shapes). Module .mk

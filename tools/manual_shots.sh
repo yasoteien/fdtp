@@ -28,7 +28,7 @@
 # text is searched for addresses, home paths and the user and host names
 # (of the build host too): any found stops the script.
 # This file is part of FDTP (File & Directory Tool for Pomera).
-# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-FileCopyrightText: 2027 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 set -euo pipefail
 

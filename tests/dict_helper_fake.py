@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # This file is part of FDTP (File & Directory Tool for Pomera).
-# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-FileCopyrightText: 2027 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """A stand-in for fdtp-dict (src/dict_ui.h) in the tests: made-up entries,
 the same calls and output (look, books, atok). $FDTP_DICT_FAKE_BOOKS sets the books that "pass

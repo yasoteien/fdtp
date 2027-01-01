@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # This file is part of FDTP (File & Directory Tool for Pomera).
-# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-FileCopyrightText: 2027 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Revision 1 §6: when the Pomera's boot check wrote state=damaged, FDTP shows
 an information box at start, once per boot_id (FDTP_POMERA_CHECK and

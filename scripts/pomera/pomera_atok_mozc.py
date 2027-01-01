@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # This file is part of FDTP (File & Directory Tool for Pomera).
-# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-FileCopyrightText: 2027 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Pomera DM250: put the proper nouns of the stock ATOK dictionaries into
 Mozc's user dictionary (revision 1 §16). The words come from fdtp-dict

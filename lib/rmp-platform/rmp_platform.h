@@ -1,5 +1,5 @@
 // This file is part of FDTP (File & Directory Tool for Pomera).
-// SPDX-FileCopyrightText: 2026 yasoteien
+// SPDX-FileCopyrightText: 2027 yasoteien
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* rmp-jukebox platform: display (DRM/KMS + GBM + EGL/GLES2, or an X11
  * window through XCB + EGL), frame pacing, partial redraw (EGL_EXT_buffer_age
@@ -196,6 +196,31 @@ void rmp_frame_set_clear_color(unsigned rgb);
  * vblank), so it is shown on the target and never earlier, while building,
  * swap and GPU work get about two vblanks. 0 on success, -1 on error. */
 int  rmp_frame_end(void);
+
+/* ---- Frames without the GPU (KMS at the panel's own size only) ----------
+ * The display controller puts an NV12 video buffer (scaled) and a 1:1 RGBA
+ * buffer over it on the panel by itself. A screen switches to it from its
+ * update(): while it is on, rmp_frame_begin returns 0 and rmp_frame_end
+ * queues what rmp_frame_direct gave (nothing given: nothing queued). Both
+ * switches happen on an ordinary page flip, with no black frame between.
+ * Buffers and frames: rmp_kms.h. */
+#include "rmp_kms.h"
+/* 1: can be used now, for a video of this matrix. 0 on X11, when the display
+ * is scaled, without the kernel's planes, or for 5 s after a frame was refused. */
+int  rmp_direct_ready(int bt709);
+int  rmp_direct_buffer_create(RmpKmsBuffer *b, int w, int h, int kind);
+int  rmp_direct_buffer_import(RmpKmsBuffer *b, int fd, int w, int h, int stride, size_t cbcr_offset);
+int  rmp_direct_buffer_export(const RmpKmsBuffer *b);
+void rmp_direct_buffer_destroy(RmpKmsBuffer *b);
+/* Switches on, and shows f next. Its release is called when it has left the
+ * screen, or at once if it is replaced before that or refused. */
+void rmp_frame_direct(const RmpKmsPlanes *f);
+/* KMS: the panel's refresh rate from the next frame on, e.g. a multiple of a
+ * video's; 0: its own. The panel blinks: change it where the picture changes
+ * anyway. 0 when it is so now, -1 when it cannot. */
+int  rmp_set_refresh(double hz);
+/* Back to GL: the next frame repaints the whole display. */
+void rmp_frame_direct_stop(void);
 
 /* Updated once per second. */
 typedef struct {

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # This file is part of FDTP (File & Directory Tool for Pomera).
-# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-FileCopyrightText: 2027 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Wide screens (fdtp/WIDE_NOTES.md): headless runs at 120x40 and 170x48 and on
 emulated displays. Every screen gets the larger grid: the filer's list (more

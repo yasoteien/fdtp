@@ -1,5 +1,5 @@
 // This file is part of FDTP (File & Directory Tool for Pomera).
-// SPDX-FileCopyrightText: 2026 yasoteien
+// SPDX-FileCopyrightText: 2027 yasoteien
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #define _POSIX_C_SOURCE 200809L
 /* Revision 1 item 39: the PDF menu (Alt+p; Alt+n and Alt+h on PDFs, item

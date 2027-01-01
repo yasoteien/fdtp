@@ -1,5 +1,5 @@
 // This file is part of FDTP (File & Directory Tool for Pomera).
-// SPDX-FileCopyrightText: 2026 yasoteien
+// SPDX-FileCopyrightText: 2027 yasoteien
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #define _XOPEN_SOURCE 700
 /* The book mode's exports (book_export.h, docs/FDTP_装丁本_設計.md 8). */

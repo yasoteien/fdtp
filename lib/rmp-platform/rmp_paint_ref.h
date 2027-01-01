@@ -1,5 +1,5 @@
 // This file is part of FDTP (File & Directory Tool for Pomera).
-// SPDX-FileCopyrightText: 2026 yasoteien
+// SPDX-FileCopyrightText: 2027 yasoteien
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* CPU reference painter (pure C): the GL fragment model evaluated at pixel
  * centres into a native-endian XRGB8888 buffer. For Mac tests and previews;

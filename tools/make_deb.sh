@@ -34,7 +34,7 @@
 # COPYRIGHT files); /usr/share/fdtp/pomera/ (the Pomera scripts) and
 # /usr/sbin/fdtp-pomera-setup (pomera/pomera_setup.sh).
 # This file is part of FDTP (File & Directory Tool for Pomera).
-# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-FileCopyrightText: 2027 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 set -euo pipefail
 OUTDIR= BINARY= SYSROOT= JOBS=4
@@ -264,6 +264,13 @@ for s in postinst prerm; do install -m 755 "$PKGDIR/$s" "$STAGE/DEBIAN/$s"; done
 SIZE=$(du -sk --exclude=DEBIAN "$STAGE" | cut -f1)
 sed -e "s|@VERSION@|$DEBVER|" -e "s|@ARCH@|$ARCH|" -e "s|@MAINTAINER@|$MAINTAINER|" \
 	-e "s|@INSTALLED_SIZE@|$SIZE|" -e "s|@DEPENDS@|$DEPENDS|" "$PKGDIR/control.in" > "$STAGE/DEBIAN/control"
+# The Pomera's .deb (armhf) recommends the package with the keys of the apt
+# repositories. Not a dependency: the .deb from the Releases page must install
+# without those repositories.
+if [ "$ARCH" = armhf ]; then
+	grep -q '^Recommends: ' "$STAGE/DEBIAN/control" || die "control: no Recommends line"
+	sed -i 's/^Recommends: .*/&, pomera-archive-keyring/' "$STAGE/DEBIAN/control"
+fi
 grep -q '@[A-Z_]*@' "$STAGE/DEBIAN/control" && die "control: a @NAME@ left"
 (cd "$STAGE" && find usr -type f | LC_ALL=C sort | xargs md5sum) > "$STAGE/DEBIAN/md5sums"
 chmod 644 "$STAGE/DEBIAN/control" "$STAGE/DEBIAN/md5sums"

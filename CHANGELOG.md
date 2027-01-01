@@ -4,6 +4,15 @@ All notable changes to FDTP are recorded in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions have two decimal places (0.01, 0.02, ... 1.00); they do not follow Semantic Versioning.
 
+## [1.24] - 2027-01-01
+
+### Changed
+
+- Pomera DM250: the apt repositories are now signed with a second, new key (RSA 4096) as well. NIST no longer allows new signatures with the key used so far (Ed25519) after 2027. The new key comes with the usual `sudo apt update && sudo apt upgrade`, in the package `pomera-archive-keyring`. Please update once before the end of 2027.
+- `fdtp-pomera-setup` leaves the key file alone when `pomera-archive-keyring` is installed.
+
+The programs themselves are the same as in 1.23.
+
 ## [1.23] - 2026-12-29
 
 ### Added

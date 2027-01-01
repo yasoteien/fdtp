@@ -1,5 +1,5 @@
 // This file is part of FDTP (File & Directory Tool for Pomera).
-// SPDX-FileCopyrightText: 2026 yasoteien
+// SPDX-FileCopyrightText: 2027 yasoteien
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* Reading aloud (tts.h, docs/FDTP_TTS.md). One reading at a time, owned by
  * the screen that started it; all state is here. The parts that need Linux

@@ -1,5 +1,5 @@
 // This file is part of FDTP (File & Directory Tool for Pomera).
-// SPDX-FileCopyrightText: 2026 yasoteien
+// SPDX-FileCopyrightText: 2027 yasoteien
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* Backend-independent 2D painting interface, shared by every screen.
  * Implemented by rmp_gfx (GLES2, on the device) and rmp_paint_ref (CPU

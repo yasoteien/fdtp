@@ -1,5 +1,5 @@
 // This file is part of FDTP (File & Directory Tool for Pomera).
-// SPDX-FileCopyrightText: 2026 yasoteien
+// SPDX-FileCopyrightText: 2027 yasoteien
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* rmp_damage: buffer-age regions must cover every pixel damaged in the
  * frames the buffer missed, never overlap, stay on screen and respect max.

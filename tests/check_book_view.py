@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # This file is part of FDTP (File & Directory Tool for Pomera).
-# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-FileCopyrightText: 2027 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Book mode stage 4 checks (docs/FDTP_装丁本_設計.md 6, 7, 11): the book's
 screen (src/bookview.c) and its entrance (C-b in the filer), through the

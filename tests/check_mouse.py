@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # This file is part of FDTP (File & Directory Tool for Pomera).
-# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-FileCopyrightText: 2027 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """FDTM's mouse on the filer (docs/FDTP_MACOS.md), through the headless
 script's CLICK:COL,ROW[,CMD|SHIFT|POINT] (filer_mouse, as the Mac window

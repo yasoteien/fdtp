@@ -1,5 +1,5 @@
 # This file is part of FDTP (File & Directory Tool for Pomera).
-# SPDX-FileCopyrightText: 2026 yasoteien
+# SPDX-FileCopyrightText: 2027 yasoteien
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # PDF viewer (docs/FDTP_VIEWERS.md stage 3). pdfview is already in COMMON;
 # on Linux it is built against libmupdf from the sysroot, on the Mac it

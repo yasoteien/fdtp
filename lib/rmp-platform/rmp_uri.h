@@ -1,5 +1,5 @@
 // This file is part of FDTP (File & Directory Tool for Pomera).
-// SPDX-FileCopyrightText: 2026 yasoteien
+// SPDX-FileCopyrightText: 2027 yasoteien
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* text/uri-list (RFC 2483) to and from local file paths, for drag and drop
  * (rmp_xdnd.c). Pure C, no X headers: tested on its own (tests/test_uri.c). */
