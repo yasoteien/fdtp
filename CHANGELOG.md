@@ -4,6 +4,14 @@ All notable changes to FDTP are recorded in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions have two decimal places (0.01, 0.02, ... 1.00); they do not follow Semantic Versioning.
 
+## [1.25] - 2027-01-01
+
+### Changed
+
+- Pomera DM250: the public key bundled with FDTP for the apt repositories is now the new one (RSA 4096) only; 1.24 held the old key (Ed25519) as well. Where the package `pomera-archive-keyring` is installed, its key is used and nothing changes. This is about the key of our own repositories, not Debian's keys.
+
+The programs themselves are the same as in 1.24.
+
 ## [1.24] - 2027-01-01
 
 ### Changed

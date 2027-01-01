@@ -1,3 +1,11 @@
+fdtp (1.25-1) trixie; urgency=medium
+
+  * Pomera DM250: the bundled public key of the apt repositories is the new
+    one (RSA 4096) only. 1.24 held the old key (Ed25519) as well.
+  * The programs are the same as in 1.24.
+
+ -- yasoteien <263659156+yasoteien@users.noreply.github.com>  Fri, 01 Jan 2027 19:00:00 +0900
+
 fdtp (1.24-1) trixie; urgency=medium
 
   * Pomera DM250: a new key (RSA 4096) for the apt repositories, beside the
